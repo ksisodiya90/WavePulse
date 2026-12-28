@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,8 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,23 +24,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Handyman
-import androidx.compose.material.icons.outlined.Radar
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Handyman
-import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -51,22 +53,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.wavepulse.wifi.model.AppTab
 import app.wavepulse.wifi.model.DataSourceBadge
-import app.wavepulse.wifi.model.ThemeMode
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.theme.LocalWaveColors
 
 /**
- * Material 3 Expressive Floating Top Bar — pill surface docked cleanly beneath the status bar,
- * lifting and tightening on scroll with animated morphing Wi-Fi badge, mode pill, and haptic actions.
+ * Simplified, high-contrast Floating Top Bar:
+ * [Wi-Fi icon] [Network Name + Band/Signal] [Status Pill] [Refresh Pill]
+ * Theme switching lives cleanly in Settings so the top bar stays spacious and readable.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -76,10 +78,8 @@ fun FloatingTopBar(
     badge: DataSourceBadge,
     isScanning: Boolean,
     scrolled: Boolean,
-    themeMode: ThemeMode,
     onBadgeClick: () -> Unit,
     onRefreshClick: () -> Unit,
-    onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val waveColors = LocalWaveColors.current
@@ -92,14 +92,9 @@ fun FloatingTopBar(
         label = "topBarElevation"
     )
     val horizontalPad by animateDpAsState(
-        targetValue = if (scrolled) 14.dp else 16.dp,
+        targetValue = if (scrolled) 12.dp else 14.dp,
         animationSpec = motion.fastSpatialSpec(),
         label = "topBarPad"
-    )
-    val iconSpin by animateFloatAsState(
-        targetValue = if (isScanning) 360f else 0f,
-        animationSpec = motion.slowSpatialSpec(),
-        label = "refreshSpin"
     )
 
     val badgeContainer = when (badge) {
@@ -125,17 +120,17 @@ fun FloatingTopBar(
             color = waveColors.floatingSurface,
             tonalElevation = elevation,
             shadowElevation = elevation,
-            border = BorderStroke(1.dp, waveColors.floatingBorder)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(MaterialShapes.Cookie9Sided.toShape())
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
@@ -144,11 +139,11 @@ fun FloatingTopBar(
                         imageVector = Icons.Rounded.Wifi,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -168,6 +163,8 @@ fun FloatingTopBar(
                     )
                 }
 
+                Spacer(Modifier.width(8.dp))
+
                 Surface(
                     shape = CircleShape,
                     color = badgeContainer,
@@ -179,13 +176,13 @@ fun FloatingTopBar(
                         }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(badgeContent)
                         )
@@ -193,48 +190,93 @@ fun FloatingTopBar(
                             text = badge.label,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = badgeContent
+                            color = badgeContent,
+                            maxLines = 1
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        haptics.tap()
-                        onToggleTheme()
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = when (themeMode) {
-                            ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                            else -> Icons.Rounded.DarkMode
-                        },
-                        contentDescription = "Cycle Theme",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                Spacer(Modifier.width(8.dp))
 
-                IconButton(
+                Surface(
                     onClick = {
                         haptics.pulseWave()
                         onRefreshClick()
                     },
-                    modifier = Modifier.size(38.dp)
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .rotate(iconSpin)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh Wi-Fi",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * Context-aware pinned Scan Floating Action Button positioned in the thumb zone above the bottom bar.
+ */
+@Composable
+fun PinnedScanFab(
+    label: String,
+    isScanning: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalWaveHaptics.current
+    ExtendedFloatingActionButton(
+        onClick = {
+            if (!isScanning) {
+                haptics.pulseWave()
+                onClick()
+            }
+        },
+        shape = RoundedCornerShape(22.dp),
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(end = 18.dp, bottom = 92.dp),
+        icon = {
+            if (isScanning) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.5.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Radar,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        },
+        text = {
+            Text(
+                text = if (isScanning) "Scanning…" else label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    )
 }
 
 private data class NavDestination(
@@ -244,16 +286,16 @@ private data class NavDestination(
 )
 
 private val NavDestinations = listOf(
-    NavDestination(AppTab.PULSE, Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq),
+    NavDestination(AppTab.PULSE, Icons.Rounded.Home, Icons.Outlined.Home),
     NavDestination(AppTab.DEVICES, Icons.Rounded.Devices, Icons.Outlined.Devices),
-    NavDestination(AppTab.ANALYZE, Icons.Rounded.Radar, Icons.Outlined.Radar),
-    NavDestination(AppTab.TOOLS, Icons.Rounded.Handyman, Icons.Outlined.Handyman),
-    NavDestination(AppTab.CONFIG, Icons.Rounded.Tune, Icons.Outlined.Tune)
+    NavDestination(AppTab.ANALYZE, Icons.Rounded.BarChart, Icons.Outlined.BarChart),
+    NavDestination(AppTab.TOOLS, Icons.Rounded.Build, Icons.Outlined.Build),
+    NavDestination(AppTab.CONFIG, Icons.Rounded.Settings, Icons.Outlined.Settings)
 )
 
 /**
- * Material 3 Expressive Floating Navigation Bar — elevated translucent capsule dock
- * with bouncy spring pill indicator, press-scale response, and crisp haptic ticks.
+ * High-contrast Material 3 Expressive Floating Navigation Bar with clearly identifiable
+ * icons, bold active pill outline, numeric device count badge, and readable tab names.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -271,22 +313,22 @@ fun FloatingNavBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(32.dp),
+            shape = RoundedCornerShape(30.dp),
             color = waveColors.floatingSurface,
             tonalElevation = 10.dp,
             shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, waveColors.floatingBorder)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NavDestinations.forEach { dest ->
@@ -294,7 +336,7 @@ fun FloatingNavBar(
                     val interaction = remember { MutableInteractionSource() }
                     val pressed by interaction.collectIsPressedAsState()
                     val pressScale by animateFloatAsState(
-                        targetValue = if (pressed) 0.90f else if (selected) 1.03f else 1f,
+                        targetValue = if (pressed) 0.92f else 1f,
                         animationSpec = motion.fastSpatialSpec(),
                         label = "navScale"
                     )
@@ -303,8 +345,13 @@ fun FloatingNavBar(
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navPill"
                     )
+                    val pillBorder by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent,
+                        animationSpec = motion.fastEffectsSpec(),
+                        label = "navPillBorder"
+                    )
                     val contentColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f),
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navInk"
                     )
@@ -313,8 +360,9 @@ fun FloatingNavBar(
                         modifier = Modifier
                             .weight(1f)
                             .scale(pressScale)
-                            .clip(RoundedCornerShape(26.dp))
+                            .clip(RoundedCornerShape(24.dp))
                             .background(pillColor)
+                            .border(1.dp, pillBorder, RoundedCornerShape(24.dp))
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null
@@ -326,36 +374,51 @@ fun FloatingNavBar(
                                     haptics.tap()
                                 }
                             }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 8.dp, horizontal = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Box {
                                 Icon(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                     contentDescription = dest.tab.label,
                                     tint = contentColor,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(23.dp)
                                 )
                                 if (dest.tab == AppTab.DEVICES && deviceCount > 0) {
+                                    val countText = if (deviceCount > 99) "99+" else "$deviceCount"
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .size(8.dp)
+                                            .offset(x = 9.dp, y = (-5).dp)
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.primary)
-                                    )
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = countText,
+                                            fontSize = 9.sp,
+                                            lineHeight = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                             Text(
                                 text = dest.tab.label,
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = contentColor,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

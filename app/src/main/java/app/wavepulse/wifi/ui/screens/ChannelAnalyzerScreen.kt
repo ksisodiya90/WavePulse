@@ -4,6 +4,8 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -63,6 +64,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.wavepulse.wifi.model.ChannelScore
 import app.wavepulse.wifi.model.HeatmapPoint
@@ -71,6 +74,7 @@ import app.wavepulse.wifi.model.SecuritySeverity
 import app.wavepulse.wifi.model.WavePulseUiState
 import app.wavepulse.wifi.model.WifiBand
 import app.wavepulse.wifi.ui.components.ExpressiveCard
+import app.wavepulse.wifi.ui.components.ScreenTitleHeader
 import app.wavepulse.wifi.ui.components.SectionHeader
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.theme.LocalWaveColors
@@ -92,7 +96,7 @@ fun ChannelAnalyzerScreen(
     val context = LocalContext.current
     val haptics = LocalWaveHaptics.current
     val waveColors = LocalWaveColors.current
-    var selectedBand by remember { mutableStateOf(WifiBand.BAND_5) }
+    var selectedBand by remember { mutableStateOf(state.wifiInfo?.band ?: WifiBand.BAND_5) }
     var inspectedAp by remember { mutableStateOf<NearbyNetwork?>(null) }
     var floorName by remember(state.preferences.activeFloorPlan) { mutableStateOf(state.preferences.activeFloorPlan) }
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
@@ -113,24 +117,52 @@ fun ChannelAnalyzerScreen(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Multi-band selector: 2.4 / 5 / 6 GHz
+        item {
+            ScreenTitleHeader(
+                title = "Channels",
+                subtitle = "Nearby Wi-Fi networks, interference, and best channel"
+            )
+        }
+
+        // Spacious 3-button Band Selector (clearly shows active band + network count)
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 WifiBand.entries.forEach { band ->
-                    FilterChip(
-                        selected = selectedBand == band,
-                        onClick = { haptics.navSelect(); selectedBand = band },
-                        label = { Text("${band.label} (${state.nearbyNetworks.count { it.band == band }})") },
-                        shape = CircleShape
-                    )
+                    val selected = selectedBand == band
+                    val count = state.nearbyNetworks.count { it.band == band }
+                    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+                    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = bg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .border(1.5.dp, border, RoundedCornerShape(18.dp))
+                            .clickable { haptics.navSelect(); selectedBand = band }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(band.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg, maxLines = 1)
+                            Text(
+                                if (count == 1) "1 network" else "$count networks",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fg.copy(alpha = 0.8f),
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Scan Throttle Awareness Banner
+        // Clear Scan Limit Status
         item {
             ExpressiveCard(
                 containerColor = if (state.scanThrottle.isLikelyThrottled) waveColors.warnContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -141,15 +173,15 @@ fun ChannelAnalyzerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "OS Scan Budget: ${state.scanThrottle.scansInWindow}/${state.scanThrottle.maxActiveScans} in 2 min",
+                            "Scans used: ${state.scanThrottle.scansInWindow} of ${state.scanThrottle.maxActiveScans} (last 2 min)",
                             style = MaterialTheme.typography.labelLarge
                         )
                         Text(
                             state.scanNotice
-                                ?: if (state.scanThrottle.isLikelyThrottled) "Next active scan slot in ${state.scanThrottle.nextSlotInSeconds}s"
-                                else "Active scanning ready · IE & 6 GHz enabled",
+                                ?: if (state.scanThrottle.isLikelyThrottled) "Next scan ready in ${state.scanThrottle.nextSlotInSeconds}s"
+                                else "Ready to scan · tap Scan Networks below",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -158,55 +190,25 @@ fun ChannelAnalyzerScreen(
                         haptics.tap()
                         runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
                     }) {
-                        Text("Dev Opts")
+                        Text("Dev Options")
                     }
                 }
             }
         }
 
-        // Security & Roaming Findings
-        if (state.securityFindings.isNotEmpty()) {
-            item { SectionHeader("Security & Roaming Audit", "WEP/TKIP, WPS, PMF, Rogue AP & Sticky Client checks") }
-            item {
-                ExpressiveCard(cornerRadius = 24.dp) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        state.securityFindings.take(6).forEach { f ->
-                            val sevColor = when (f.severity) {
-                                SecuritySeverity.HIGH -> waveColors.bad
-                                SecuritySeverity.MEDIUM -> waveColors.warn
-                                SecuritySeverity.LOW -> MaterialTheme.colorScheme.primary
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                                Icon(Icons.Rounded.Security, null, tint = sevColor, modifier = Modifier.size(18.dp).padding(top = 2.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(f.title, style = MaterialTheme.typography.labelLarge)
-                                        Surface(shape = CircleShape, color = sevColor.copy(alpha = 0.16f)) {
-                                            Text(f.severity.label, style = MaterialTheme.typography.labelSmall, color = sevColor, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                                        }
-                                    }
-                                    Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Best Channel recommendation hero
+        // Best Channel Recommendation
         if (recommended != null) {
             item {
                 ExpressiveCard(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                    cornerRadius = 28.dp
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    cornerRadius = 26.dp
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
                                 Text("Best ${selectedBand.label} Channel", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -218,40 +220,43 @@ fun ChannelAnalyzerScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                "${100 - recommended.congestionPercent}% free · CCI ${recommended.coChannelCount} · ACI ${recommended.adjacentChannelCount}",
+                                "${100 - recommended.congestionPercent}% clear · ${recommended.coChannelCount} sharing · ${recommended.adjacentChannelCount} nearby",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                             )
                         }
                         Button(
                             onClick = { haptics.success(); onApplyRecommendedChannel(selectedBand, recommended.channel) },
                             shape = CircleShape
-                        ) { Text("Draft") }
+                        ) { Text("Use Channel") }
                     }
                 }
             }
         }
 
-        // Multi-AP RSSI vs Time Graph
-        if (state.apRssiSeries.values.any { it.size >= 2 }) {
+        // Security & Roaming Warnings
+        if (state.securityFindings.isNotEmpty()) {
+            item { SectionHeader("Security Warnings", "Weak encryption, WPS, rogue Wi-Fi, and roaming checks") }
             item {
-                SectionHeader("RSSI vs. Time", "Top scanned AP signal trends")
-                Spacer(Modifier.height(6.dp))
-                ExpressiveCard(cornerRadius = 26.dp) {
-                    MultiApRssiChart(
-                        series = state.apRssiSeries,
-                        gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    val palette = seriesColors()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        state.apRssiSeries.entries.take(5).forEachIndexed { idx, (name, pts) ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(palette[idx % palette.size]))
-                                Text("${name.take(14)} (${pts.lastOrNull() ?: 0})", style = MaterialTheme.typography.labelSmall)
+                ExpressiveCard(cornerRadius = 24.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        state.securityFindings.take(6).forEach { f ->
+                            val sevColor = when (f.severity) {
+                                SecuritySeverity.HIGH -> waveColors.bad
+                                SecuritySeverity.MEDIUM -> waveColors.warn
+                                SecuritySeverity.LOW -> MaterialTheme.colorScheme.primary
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                                Icon(Icons.Rounded.Security, null, tint = sevColor, modifier = Modifier.size(20.dp).padding(top = 2.dp))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(f.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                                        Surface(shape = CircleShape, color = sevColor.copy(alpha = 0.16f)) {
+                                            Text(f.severity.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = sevColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                    Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -262,21 +267,22 @@ fun ChannelAnalyzerScreen(
         if (bandNetworks.isEmpty()) {
             item {
                 ExpressiveCard(cornerRadius = 26.dp) {
-                    Text("No ${selectedBand.label} networks scanned yet", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Ensure Precise Location permission and device Location toggle are ON, then tap Refresh. (6 GHz requires Wi-Fi 6E/7 hardware.)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("No ${selectedBand.label} networks found yet", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Make sure Location permission and system Location are turned on, then tap Scan Networks below. (6 GHz needs Wi-Fi 6E/7 hardware.)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         } else {
-            // Overlapping RF Spectrum Bell-Curve Graph
+            // Overlapping Spectrum Graph
             item {
-                SectionHeader("Spectrum Overlap", "Bell-curve signal footprint by channel")
-                Spacer(Modifier.height(6.dp))
-                ExpressiveCard(cornerRadius = 28.dp) {
+                SectionHeader("Channel Overlap", "Higher curves mean stronger signals")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
                     SpectrumGraph(
                         networks = bandNetworks,
                         band = selectedBand,
@@ -295,29 +301,56 @@ fun ChannelAnalyzerScreen(
                 }
             }
 
-            // Channel Congestion Rating Matrix (with CCI / ACI / BSS Load)
+            // Channel Ratings (plain English)
             item {
-                SectionHeader("Channel Ratings (CCI / ACI)", "Exact-channel vs adjacent overlap")
-                Spacer(Modifier.height(6.dp))
-                ExpressiveCard(cornerRadius = 28.dp) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader("Channel Ratings", "More stars mean less crowding")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         channelScores.forEach { ChannelScoreRow(it) }
                     }
                 }
             }
 
-            // Nearby Access Points (tap any AP to open IE Inspector!)
-            item { SectionHeader("Nearby Networks (${bandNetworks.size})", "Tap any AP to inspect 802.11 IEs & roaming bits") }
+            // Nearby Networks List
+            item { SectionHeader("Nearby Networks (${bandNetworks.size})", "Tap any network for security and technical details") }
             items(bandNetworks, key = { it.bssid + it.channel + it.ssid }) { ap ->
                 NearbyNetworkCard(ap, onClick = { haptics.tap(); inspectedAp = ap })
             }
         }
 
-        // Local Floor-Plan Heatmap Recorder (SQLite persisted!)
+        // Signal Over Time
+        if (state.apRssiSeries.values.any { it.size >= 2 }) {
+            item {
+                SectionHeader("Signal Over Time", "Strength trends for top scanned networks")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    MultiApRssiChart(
+                        series = state.apRssiSeries,
+                        gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val palette = seriesColors()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        state.apRssiSeries.entries.take(5).forEachIndexed { idx, (name, pts) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.size(9.dp).clip(CircleShape).background(palette[idx % palette.size]))
+                                Text("${name.take(16)} (${pts.lastOrNull() ?: 0} dBm)", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floor-Plan Signal Map
         item {
-            SectionHeader("Floor-Plan Heatmap", "Tap anywhere on the grid to record live RSSI")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
+            SectionHeader("Floor-Plan Signal Map", "Tap anywhere on the grid to mark signal strength")
+            Spacer(Modifier.height(4.dp))
+            ExpressiveCard(cornerRadius = 26.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -326,51 +359,51 @@ fun ChannelAnalyzerScreen(
                     OutlinedTextField(
                         value = floorName,
                         onValueChange = { floorName = it },
-                        label = { Text("Floor / Room") },
+                        label = { Text("Room or Floor") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { haptics.tap(); onChangeFloorPlan(floorName) }) { Text("Load") }
                     IconButton(onClick = { haptics.blockOrAlert(); onClearHeatmap() }) {
-                        Icon(Icons.Rounded.DeleteOutline, "Clear heatmap", tint = waveColors.bad)
+                        Icon(Icons.Rounded.DeleteOutline, "Clear map", tint = waveColors.bad)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 HeatmapCanvas(
                     points = state.heatmapPoints,
-                    gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                     onTapPin = { x, y ->
                         haptics.success()
                         onRecordHeatmapPoint(x, y)
                     }
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    "${state.heatmapPoints.size} sample(s) saved locally · Green ≥ −55 dBm · Amber −70 · Red ≤ −80 dBm",
+                    "${state.heatmapPoints.size} spot(s) saved · Green: Strong · Orange: Fair · Red: Weak",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Roaming Handoff Log
+        // Network Switching Log
         if (state.roamingEvents.isNotEmpty()) {
-            item { SectionHeader("Roaming Handoff Log", "BSSID switches recorded in SQLite") }
+            item { SectionHeader("Network Switching Log", "When your phone moved to another router point") }
             item {
                 ExpressiveCard(cornerRadius = 24.dp) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         state.roamingEvents.take(6).forEach { ev ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${ev.ssid} · Ch ${ev.fromChannel} → Ch ${ev.toChannel}", style = MaterialTheme.typography.labelLarge)
+                                    Text("${ev.ssid} · Channel ${ev.fromChannel} → ${ev.toChannel}", style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "${ev.fromBssid} (${ev.fromRssi}) → ${ev.toBssid} (${ev.toRssi} dBm)",
+                                        "${ev.fromRssi} dBm → ${ev.toRssi} dBm",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -415,7 +448,7 @@ private fun MultiApRssiChart(series: Map<String, List<Int>>, gridColor: Color) {
                 val y = size.height - frac * size.height
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            drawPath(path, color = palette[idx % palette.size], style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(path, color = palette[idx % palette.size], style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round))
         }
     }
 }
@@ -466,16 +499,17 @@ private fun HeatmapCanvas(
                     radius = radius,
                     center = center
                 )
-                drawCircle(color = color, radius = 5.dp.toPx(), center = center)
+                drawCircle(color = color, radius = 5.5.dp.toPx(), center = center)
                 drawCircle(color = Color.White, radius = 2.dp.toPx(), center = center)
             }
         }
         if (points.isEmpty()) {
             Text(
-                "Tap anywhere here to pin live RSSI",
+                "Tap here to mark your current Wi-Fi signal",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.Center)
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
             )
         }
     }
@@ -495,39 +529,39 @@ private fun IeInspectorSheet(ap: NearbyNetwork, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 30.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(ap.ssid, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "${ap.bssid} · ${ap.vendor.ifBlank { "Unknown Vendor" }}",
+                "${ap.bssid} · ${ap.vendor.ifBlank { "Unknown Brand" }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            IeRow("Radio", "${ap.band.label} · Ch ${ap.channel} (${ap.frequencyMhz} MHz) · ${ap.channelWidthMhz} MHz")
-            IeRow("Standard & Signal", "${ap.wifiStandard} · ${ap.rssiDbm} dBm")
+            IeRow("Band & Channel", "${ap.band.label} · Channel ${ap.channel} (${ap.channelWidthMhz} MHz)")
+            IeRow("Wi-Fi Type & Signal", "${ap.wifiStandard} · ${ap.rssiDbm} dBm")
             IeRow("Security", ap.security)
-            IeRow("Ciphers (IE 48)", ie.cipherSuites.ifEmpty { listOf("Not exposed") }.joinToString(", "))
-            IeRow("AKM Suites", ie.akmSuites.ifEmpty { listOf("Not exposed") }.joinToString(", "))
+            IeRow("Encryption Ciphers", ie.cipherSuites.ifEmpty { listOf("Not shared") }.joinToString(", "))
+            IeRow("Auth Methods", ie.akmSuites.ifEmpty { listOf("Not shared") }.joinToString(", "))
             IeRow(
-                "Roaming Protocols",
+                "Fast Roaming",
                 listOfNotNull(
                     "802.11k".takeIf { ie.supports80211k },
                     "802.11v".takeIf { ie.supports80211v },
                     "802.11r".takeIf { ie.supports80211r }
-                ).ifEmpty { listOf("None detected") }.joinToString(" · ")
+                ).ifEmpty { listOf("Not detected") }.joinToString(" · ")
             )
-            IeRow("PMF (802.11w)", when {
+            IeRow("Protected Frames (PMF)", when {
                 ie.pmfRequired -> "Required"
-                ie.pmfCapable -> "Capable"
+                ie.pmfCapable -> "Supported"
                 else -> "Off / Unknown"
             })
-            IeRow("WPS (IE 221)", if (ie.hasWps) "Enabled (Risk)" else "Not advertised", if (ie.hasWps) waveColors.warn else MaterialTheme.colorScheme.onSurface)
+            IeRow("WPS Quick Setup", if (ie.hasWps) "Turned On (Risk)" else "Not active", if (ie.hasWps) waveColors.warn else MaterialTheme.colorScheme.onSurface)
             if (ie.stationCount != null || ie.channelUtilizationPct != null) {
-                IeRow("BSS Load (IE 11)", "${ie.stationCount ?: "—"} clients · ${ie.channelUtilizationPct ?: "—"}% channel load")
+                IeRow("Channel Load", "${ie.stationCount ?: "—"} devices · ${ie.channelUtilizationPct ?: "—"}% busy")
             }
             if (ie.ieIds.isNotEmpty()) {
-                IeRow("Raw IE IDs", ie.ieIds.joinToString(", "))
+                IeRow("Technical IDs", ie.ieIds.joinToString(", "))
             }
         }
     }
@@ -535,10 +569,10 @@ private fun IeInspectorSheet(ap: NearbyNetwork, onDismiss: () -> Unit) {
 
 @Composable
 private fun IeRow(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(12.dp))
-        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = valueColor)
+        Spacer(Modifier.width(16.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = valueColor, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 
@@ -604,24 +638,29 @@ private fun ChannelScoreRow(score: ChannelScore) {
         score.congestionPercent <= 60 -> waveColors.warn
         else -> waveColors.bad
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Ch ${score.channel}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.width(50.dp))
+            Text("Ch ${score.channel}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.width(62.dp))
             LinearWavyProgressIndicator(
                 progress = { freePct / 100f },
-                modifier = Modifier.weight(1f).height(7.dp),
+                modifier = Modifier.weight(1f).height(8.dp),
                 color = tint,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
-            Row { repeat(score.ratingStars) { Icon(Icons.Rounded.Star, null, tint = tint, modifier = Modifier.size(11.dp)) } }
+            Row { repeat(score.ratingStars) { Icon(Icons.Rounded.Star, null, tint = tint, modifier = Modifier.size(13.dp)) } }
             if (score.isRecommended) {
                 Surface(shape = CircleShape, color = waveColors.goodContainer) {
-                    Text("BEST", style = MaterialTheme.typography.labelSmall, color = waveColors.onGoodContainer, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                    Text("Best", style = MaterialTheme.typography.labelSmall, color = waveColors.onGoodContainer, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
             }
         }
-        val bssText = score.reportedUtilizationPct?.let { " · BSS Load $it%" }.orEmpty()
-        Text("CCI ${score.coChannelCount} · ACI ${score.adjacentChannelCount}$bssText", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 58.dp))
+        val bssText = score.reportedUtilizationPct?.let { " · $it% busy" }.orEmpty()
+        Text(
+            "${score.coChannelCount} same channel · ${score.adjacentChannelCount} overlapping$bssText",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 70.dp)
+        )
     }
 }
 
@@ -643,40 +682,42 @@ private fun NearbyNetworkCard(ap: NearbyNetwork, onClick: () -> Unit) {
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)),
+                modifier = Modifier.size(46.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("${ap.rssiDbm}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = tint)
+                Text("${ap.rssiDbm}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = tint)
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ap.ssid, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(ap.ssid, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (ap.isCurrent) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
-                            Text("CURRENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                            Text("Connected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
                         }
                     }
                     if (ap.ieInfo.hasWps) {
                         Surface(shape = CircleShape, color = waveColors.warnContainer) {
-                            Text("WPS", style = MaterialTheme.typography.labelSmall, color = waveColors.warn, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                            Text("WPS On", style = MaterialTheme.typography.labelSmall, color = waveColors.warn, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
                 }
                 Text(
-                    "${ap.wifiStandard} · Ch ${ap.channel} (${ap.channelWidthMhz} MHz) · ${ap.vendor.ifBlank { ap.bssid }}",
+                    "${ap.wifiStandard} · Channel ${ap.channel} (${ap.channelWidthMhz} MHz) · ${ap.vendor.ifBlank { ap.bssid }}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(5.dp))
-                Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                    Box(modifier = Modifier.fillMaxWidth(quality).height(5.dp).clip(CircleShape).background(tint))
+                Spacer(Modifier.height(4.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                    Box(modifier = Modifier.fillMaxWidth(quality).height(6.dp).clip(CircleShape).background(tint))
                 }
             }
             Icon(
                 if (open) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
                 contentDescription = ap.security,
                 tint = if (open) waveColors.bad else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }

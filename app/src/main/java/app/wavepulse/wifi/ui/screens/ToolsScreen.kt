@@ -3,6 +3,7 @@ package app.wavepulse.wifi.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +68,7 @@ import app.wavepulse.wifi.model.PingSample
 import app.wavepulse.wifi.model.SavedWifiProfile
 import app.wavepulse.wifi.model.WavePulseUiState
 import app.wavepulse.wifi.ui.components.ExpressiveCard
+import app.wavepulse.wifi.ui.components.ScreenTitleHeader
 import app.wavepulse.wifi.ui.components.SectionHeader
 import app.wavepulse.wifi.ui.components.SparklineChart
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
@@ -74,6 +77,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+
+private enum class ToolsFilter(val label: String) {
+    ALL("All"),
+    SPEED("Speed"),
+    STABILITY("Stability"),
+    SCANNER("Scanner")
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -100,6 +110,7 @@ fun ToolsScreen(
     val gateway = state.wifiInfo?.gatewayIp?.takeIf { NetworkFormatters.isValidIpv4(it) } ?: "192.168.1.1"
     val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
+    var activeFilter by remember { mutableStateOf(ToolsFilter.ALL) }
     var lanHost by remember(local.targetHost) { mutableStateOf(local.targetHost.ifBlank { gateway }) }
     var lanPort by remember { mutableStateOf("5201") }
     var useGatewayHttp by remember { mutableStateOf(true) }
@@ -117,185 +128,165 @@ fun ToolsScreen(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Local LAN Throughput (Zero external server!)
         item {
-            SectionHeader("Local LAN Throughput", "Zero external servers — test straight to gateway or LAN host")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScreenTitleHeader(
+                title = "Tools",
+                subtitle = "Test speed, stability, open ports, and website lookups"
+            )
+        }
+
+        // Category filter chips to keep Tools uncluttered
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ToolsFilter.entries.forEach { cat ->
                     FilterChip(
-                        selected = useGatewayHttp,
-                        onClick = { haptics.tap(); useGatewayHttp = true },
-                        label = { Text("Gateway HTTP") },
+                        selected = activeFilter == cat,
+                        onClick = { haptics.navSelect(); activeFilter = cat },
+                        label = { Text(cat.label) },
                         shape = CircleShape
                     )
-                    FilterChip(
-                        selected = !useGatewayHttp,
-                        onClick = { haptics.tap(); useGatewayHttp = false },
-                        label = { Text("TCP Sink / iPerf") },
-                        shape = CircleShape
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = lanHost,
-                        onValueChange = { lanHost = it },
-                        label = { Text("LAN Host / Gateway") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (!useGatewayHttp) {
-                        OutlinedTextField(
-                            value = lanPort,
-                            onValueChange = { lanPort = it.filter { c -> c.isDigit() }.take(5) },
-                            label = { Text("Port") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.width(88.dp)
-                        )
-                    }
-                }
-                if (local.running) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                if (local.mbps > 0f || local.status != "Idle") {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "${NetworkFormatters.formatMbps(local.mbps)} · ${local.status} (${local.bytesTransferred / 1024} KB)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                local.error?.let { err ->
-                    Spacer(Modifier.height(4.dp))
-                    Text(err, style = MaterialTheme.typography.bodySmall, color = waveColors.warn)
-                }
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        haptics.pulseWave()
-                        onRunLocalThroughput(lanHost, lanPort.toIntOrNull() ?: 5201, useGatewayHttp)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape
-                ) {
-                    Icon(if (local.running) Icons.Rounded.Stop else Icons.Rounded.Lan, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (local.running) "Stop LAN Test" else "Start Local Test")
                 }
             }
         }
 
-        // 2. Local Ping & Jitter Monitor (defaults to gateway)
-        item {
-            SectionHeader("Ping & Jitter Monitor", "Defaults to your local gateway · logs timeouts")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(gateway to "Gateway", "1.1.1.1" to "1.1.1.1", "8.8.8.8" to "8.8.8.8").forEach { (host, lbl) ->
+        // SPEED SECTION
+        if (activeFilter == ToolsFilter.ALL || activeFilter == ToolsFilter.SPEED) {
+            item {
+                SectionHeader("Local Network Speed", "Tests straight to your router — no internet needed")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = state.pingTarget == host,
-                            onClick = { haptics.tap(); onPingTargetChange(host) },
-                            label = { Text(lbl) },
+                            selected = useGatewayHttp,
+                            onClick = { haptics.tap(); useGatewayHttp = true },
+                            label = { Text("Router Test") },
+                            shape = CircleShape
+                        )
+                        FilterChip(
+                            selected = !useGatewayHttp,
+                            onClick = { haptics.tap(); useGatewayHttp = false },
+                            label = { Text("iPerf Server") },
                             shape = CircleShape
                         )
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = state.pingTarget,
-                        onValueChange = onPingTargetChange,
-                        label = { Text("Host / IP") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = { haptics.toggle(!state.pingRunning); onTogglePing() },
-                        shape = CircleShape
-                    ) {
-                        Icon(if (state.pingRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (state.pingRunning) "Stop" else "Start")
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                PingBarsChart(samples = state.pingSamples)
-                val valid = state.pingSamples.mapNotNull { it.rttMs }
-                val avg = if (valid.isNotEmpty()) valid.average().toFloat() else 0f
-                val jitter = if (valid.size > 1) valid.zipWithNext { a, b -> abs(a - b) }.average().toFloat() else 0f
-                val loss = if (state.pingSamples.isNotEmpty()) ((state.pingSamples.size - valid.size).toFloat() / state.pingSamples.size) * 100f else 0f
-                Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    SpeedStat("Avg RTT", "${"%.1f".format(avg)} ms", MaterialTheme.colorScheme.primary)
-                    SpeedStat("Jitter", "${"%.1f".format(jitter)} ms", waveColors.chartLatency)
-                    SpeedStat("Loss", "${"%.1f".format(loss)}%", if (loss > 0f) waveColors.bad else waveColors.good)
-                }
-                if (state.preferences.outageLog.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Outage Log", style = MaterialTheme.typography.labelLarge)
-                        IconButton(onClick = { haptics.tap(); onClearOutages() }, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.DeleteOutline, "Clear log", modifier = Modifier.size(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = lanHost,
+                            onValueChange = { lanHost = it },
+                            label = { Text("Router or Server IP") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!useGatewayHttp) {
+                            OutlinedTextField(
+                                value = lanPort,
+                                onValueChange = { lanPort = it.filter { c -> c.isDigit() }.take(5) },
+                                label = { Text("Port") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.width(88.dp)
+                            )
                         }
                     }
-                    state.preferences.outageLog.take(3).forEach { ev ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.WarningAmber, null, tint = waveColors.warn, modifier = Modifier.size(15.dp))
-                            Text("${ev.target} · ${ev.durationSec}s drop · ${ev.note}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (local.running) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    if (local.mbps > 0f || local.status != "Idle") {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "${NetworkFormatters.formatMbps(local.mbps)} · ${local.status} (${local.bytesTransferred / 1024} KB)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    local.error?.let { err ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = waveColors.warn)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            haptics.pulseWave()
+                            onRunLocalThroughput(lanHost, lanPort.toIntOrNull() ?: 5201, useGatewayHttp)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape
+                    ) {
+                        Icon(if (local.running) Icons.Rounded.Stop else Icons.Rounded.Lan, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (local.running) "Stop Local Test" else "Start Local Test")
+                    }
+                }
+            }
+
+            item {
+                SectionHeader("Internet Speed Test", "Optional · uses Cloudflare only when you tap Start")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 28.dp) {
+                    if (!speed.error.isNullOrBlank()) {
+                        Surface(shape = RoundedCornerShape(14.dp), color = waveColors.badContainer, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                            Text(speed.error, style = MaterialTheme.typography.bodySmall, color = waveColors.bad, modifier = Modifier.padding(10.dp))
+                        }
+                    }
+                    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(modifier = Modifier.size(164.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(118.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)))
+                            CircularWavyProgressIndicator(
+                                progress = { if (speed.running || speed.progress > 0f) animProgress else 0f },
+                                modifier = Modifier.size(158.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                stroke = Stroke(width = 13f, cap = StrokeCap.Round),
+                                trackStroke = Stroke(width = 11f, cap = StrokeCap.Round)
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    "%.0f".format(when {
+                                        speed.running -> speed.currentMbps
+                                        speed.downloadMbps > 0f -> speed.downloadMbps
+                                        else -> state.preferences.speedHistory.firstOrNull()?.downloadMbps ?: 0f
+                                    }),
+                                    style = MaterialTheme.typography.displayMedium
+                                )
+                                Text("Mbps", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                Text(speed.phase, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            SpeedStat("Download", NetworkFormatters.formatMbps(if (speed.downloadMbps > 0f) speed.downloadMbps else state.preferences.speedHistory.firstOrNull()?.downloadMbps ?: 0f), waveColors.chartDownload)
+                            SpeedStat("Upload", NetworkFormatters.formatMbps(if (speed.uploadMbps > 0f) speed.uploadMbps else state.preferences.speedHistory.firstOrNull()?.uploadMbps ?: 0f), waveColors.chartUpload)
+                            SpeedStat("Ping", "${"%.1f".format(if (speed.pingMs > 0f) speed.pingMs else state.preferences.speedHistory.firstOrNull()?.pingMs ?: 0f)} ms", waveColors.chartLatency)
+                        }
+                        if (speed.samples.size >= 2) {
+                            Spacer(Modifier.height(8.dp))
+                            SparklineChart(values = speed.samples, lineColor = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = { haptics.pulseWave(); onRunSpeedTest() }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                            Icon(if (speed.running) Icons.Rounded.Stop else Icons.Rounded.Speed, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (speed.running) "Stop Speed Test" else "Start Internet Speed Test")
                         }
                     }
                 }
             }
-        }
 
-        // 3. Traceroute (hop walker)
-        item {
-            SectionHeader("Traceroute", "TTL hop discovery to gateway or host")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = traceHost,
-                        onValueChange = { traceHost = it },
-                        label = { Text("Target Host / IP") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledTonalButton(
-                        onClick = { haptics.pulseWave(); onRunTraceroute(traceHost) },
-                        enabled = !state.tracerouteRunning,
-                        shape = CircleShape
-                    ) {
-                        Icon(Icons.Rounded.Route, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Trace")
-                    }
-                }
-                if (state.tracerouteRunning) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                state.tracerouteNote?.let { note ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(note, style = MaterialTheme.typography.bodySmall, color = waveColors.warn)
-                }
-                if (state.tracerouteHops.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        state.tracerouteHops.forEach { hop ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("#${hop.hop}  ${hop.ip}", style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    if (hop.timedOut) "* timeout" else "${"%.1f".format(hop.rttMs ?: 0f)} ms",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (hop.timedOut) waveColors.warn else waveColors.good
-                                )
+            if (state.preferences.speedHistory.isNotEmpty()) {
+                item {
+                    ExpressiveCard(cornerRadius = 22.dp) {
+                        Text("Recent Speed Tests", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        state.preferences.speedHistory.take(4).forEach { r ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Down ${NetworkFormatters.formatMbps(r.downloadMbps)} · Up ${NetworkFormatters.formatMbps(r.uploadMbps)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text("${dateFmt.format(Date(r.timestampMs))} · ${"%.0f".format(r.pingMs)} ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -303,45 +294,112 @@ fun ToolsScreen(
             }
         }
 
-        // 4. TCP Port Scanner
-        item {
-            SectionHeader("TCP Port Scanner", "20 common LAN services & latency")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = state.portScanTarget,
-                        onValueChange = onPortScanTargetChange,
-                        label = { Text("Target IP / Host") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledTonalButton(onClick = { haptics.pulseWave(); onRunPortScan() }, shape = CircleShape, enabled = !state.portScanRunning) {
-                        Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Scan")
+        // STABILITY SECTION
+        if (activeFilter == ToolsFilter.ALL || activeFilter == ToolsFilter.STABILITY) {
+            item {
+                SectionHeader("Connection Stability (Ping)", "Checks response delay and dropped packets")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(gateway to "Router", "1.1.1.1" to "1.1.1.1", "8.8.8.8" to "8.8.8.8").forEach { (host, lbl) ->
+                            FilterChip(
+                                selected = state.pingTarget == host,
+                                onClick = { haptics.tap(); onPingTargetChange(host) },
+                                label = { Text(lbl) },
+                                shape = CircleShape
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = state.pingTarget,
+                            onValueChange = onPingTargetChange,
+                            label = { Text("IP or Website") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { haptics.toggle(!state.pingRunning); onTogglePing() },
+                            shape = CircleShape
+                        ) {
+                            Icon(if (state.pingRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (state.pingRunning) "Stop" else "Start")
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    PingBarsChart(samples = state.pingSamples)
+                    val valid = state.pingSamples.mapNotNull { it.rttMs }
+                    val avg = if (valid.isNotEmpty()) valid.average().toFloat() else 0f
+                    val jitter = if (valid.size > 1) valid.zipWithNext { a, b -> abs(a - b) }.average().toFloat() else 0f
+                    val loss = if (state.pingSamples.isNotEmpty()) ((state.pingSamples.size - valid.size).toFloat() / state.pingSamples.size) * 100f else 0f
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        SpeedStat("Average", "${"%.1f".format(avg)} ms", MaterialTheme.colorScheme.primary)
+                        SpeedStat("Variation", "${"%.1f".format(jitter)} ms", waveColors.chartLatency)
+                        SpeedStat("Dropped", "${"%.1f".format(loss)}%", if (loss > 0f) waveColors.bad else waveColors.good)
+                    }
+                    if (state.preferences.outageLog.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Connection Drops", style = MaterialTheme.typography.labelLarge)
+                            IconButton(onClick = { haptics.tap(); onClearOutages() }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.DeleteOutline, "Clear log", modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        state.preferences.outageLog.take(3).forEach { ev ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.WarningAmber, null, tint = waveColors.warn, modifier = Modifier.size(16.dp))
+                                Text("${ev.target} · ${ev.durationSec}s drop · ${ev.note}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
-                if (state.portScanRunning) {
-                    Spacer(Modifier.height(10.dp))
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                if (state.portScanResults.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    val openPorts = state.portScanResults.filter { it.isOpen }
-                    Text("${openPorts.size} open of ${state.portScanResults.size} scanned", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(6.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.portScanResults.take(10).forEach { pr ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Port ${pr.port} · ${pr.service}", style = MaterialTheme.typography.bodySmall)
-                                Surface(shape = CircleShape, color = if (pr.isOpen) waveColors.goodContainer else MaterialTheme.colorScheme.surfaceContainerHighest) {
+            }
+
+            item {
+                SectionHeader("Route Trace", "Shows the network hops to a router or website")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = traceHost,
+                            onValueChange = { traceHost = it },
+                            label = { Text("IP or Website") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(
+                            onClick = { haptics.pulseWave(); onRunTraceroute(traceHost) },
+                            enabled = !state.tracerouteRunning,
+                            shape = CircleShape
+                        ) {
+                            Icon(Icons.Rounded.Route, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Trace")
+                        }
+                    }
+                    if (state.tracerouteRunning) {
+                        Spacer(Modifier.height(8.dp))
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    state.tracerouteNote?.let { note ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(note, style = MaterialTheme.typography.bodySmall, color = waveColors.warn)
+                    }
+                    if (state.tracerouteHops.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.tracerouteHops.forEach { hop ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Hop ${hop.hop} · ${hop.ip}", style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        if (pr.isOpen) "OPEN ${pr.latencyMs ?: 1}ms" else "CLOSED",
+                                        if (hop.timedOut) "No reply" else "${"%.1f".format(hop.rttMs ?: 0f)} ms",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (pr.isOpen) waveColors.onGoodContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        color = if (hop.timedOut) waveColors.warn else waveColors.good
                                     )
                                 }
                             }
@@ -351,104 +409,84 @@ fun ToolsScreen(
             }
         }
 
-        // 5. DNS Lookup
-        item {
-            SectionHeader("DNS Lookup", "Resolver timing & IPv4/IPv6 answers")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = state.dnsQuery,
-                        onValueChange = onDnsQueryChange,
-                        label = { Text("Domain") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledTonalButton(onClick = { haptics.tap(); onRunDnsLookup() }, shape = CircleShape) {
-                        Icon(Icons.Rounded.Dns, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Lookup")
-                    }
-                }
-                if (state.dnsLoading) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                state.dnsResult?.let { dns ->
-                    Spacer(Modifier.height(10.dp))
-                    if (dns.error != null) Text(dns.error, style = MaterialTheme.typography.bodySmall, color = waveColors.bad)
-                    else {
-                        Text("${dns.hostname} resolved in ${dns.latencyMs} ms", style = MaterialTheme.typography.labelLarge, color = waveColors.good)
-                        dns.addresses.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-            }
-        }
-
-        // 6. Optional External Internet Speed Test (clearly marked opt-in!)
-        item {
-            SectionHeader("Internet Speed Test (External · Opt-In)", "Contacts speed.cloudflare.com only when tapped")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 32.dp) {
-                if (!speed.error.isNullOrBlank()) {
-                    Surface(shape = RoundedCornerShape(14.dp), color = waveColors.badContainer, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                        Text(speed.error, style = MaterialTheme.typography.bodySmall, color = waveColors.bad, modifier = Modifier.padding(10.dp))
-                    }
-                }
-                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(modifier = Modifier.size(164.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(118.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)))
-                        CircularWavyProgressIndicator(
-                            progress = { if (speed.running || speed.progress > 0f) animProgress else 0f },
-                            modifier = Modifier.size(158.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            stroke = Stroke(width = 13f, cap = StrokeCap.Round),
-                            trackStroke = Stroke(width = 11f, cap = StrokeCap.Round)
+        // SCANNER SECTION
+        if (activeFilter == ToolsFilter.ALL || activeFilter == ToolsFilter.SCANNER) {
+            item {
+                SectionHeader("Port Scanner", "Checks 20 common services on a device")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = state.portScanTarget,
+                            onValueChange = onPortScanTargetChange,
+                            label = { Text("Device IP") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f)
                         )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                "%.0f".format(when {
-                                    speed.running -> speed.currentMbps
-                                    speed.downloadMbps > 0f -> speed.downloadMbps
-                                    else -> state.preferences.speedHistory.firstOrNull()?.downloadMbps ?: 0f
-                                }),
-                                style = MaterialTheme.typography.displayMedium
-                            )
-                            Text("Mbps", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                            Text(speed.phase, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FilledTonalButton(onClick = { haptics.pulseWave(); onRunPortScan() }, shape = CircleShape, enabled = !state.portScanRunning) {
+                            Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Check")
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        SpeedStat("Download", NetworkFormatters.formatMbps(if (speed.downloadMbps > 0f) speed.downloadMbps else state.preferences.speedHistory.firstOrNull()?.downloadMbps ?: 0f), waveColors.chartDownload)
-                        SpeedStat("Upload", NetworkFormatters.formatMbps(if (speed.uploadMbps > 0f) speed.uploadMbps else state.preferences.speedHistory.firstOrNull()?.uploadMbps ?: 0f), waveColors.chartUpload)
-                        SpeedStat("Ping", "${"%.1f".format(if (speed.pingMs > 0f) speed.pingMs else state.preferences.speedHistory.firstOrNull()?.pingMs ?: 0f)} ms", waveColors.chartLatency)
+                    if (state.portScanRunning) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
-                    if (speed.samples.size >= 2) {
-                        Spacer(Modifier.height(8.dp))
-                        SparklineChart(values = speed.samples, lineColor = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = { haptics.pulseWave(); onRunSpeedTest() }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                        Icon(if (speed.running) Icons.Rounded.Stop else Icons.Rounded.Speed, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (speed.running) "Stop Test" else "Run External Speed Test")
+                    if (state.portScanResults.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        val openPorts = state.portScanResults.filter { it.isOpen }
+                        Text("${openPorts.size} open out of ${state.portScanResults.size} checked", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.portScanResults.take(10).forEach { pr ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Port ${pr.port} · ${pr.service}", style = MaterialTheme.typography.bodySmall)
+                                    Surface(shape = CircleShape, color = if (pr.isOpen) waveColors.goodContainer else MaterialTheme.colorScheme.surfaceContainerHighest) {
+                                        Text(
+                                            if (pr.isOpen) "Open (${pr.latencyMs ?: 1} ms)" else "Closed",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (pr.isOpen) waveColors.onGoodContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        if (state.preferences.speedHistory.isNotEmpty()) {
             item {
-                ExpressiveCard(cornerRadius = 22.dp) {
-                    Text("Saved Speed Tests", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    state.preferences.speedHistory.take(4).forEach { r ->
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("↓ ${NetworkFormatters.formatMbps(r.downloadMbps)}  ↑ ${NetworkFormatters.formatMbps(r.uploadMbps)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                            Text("${dateFmt.format(Date(r.timestampMs))} · ${"%.0f".format(r.pingMs)} ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SectionHeader("DNS Lookup", "Finds the IP address for any website")
+                Spacer(Modifier.height(4.dp))
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = state.dnsQuery,
+                            onValueChange = onDnsQueryChange,
+                            label = { Text("Website Name") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(onClick = { haptics.tap(); onRunDnsLookup() }, shape = CircleShape) {
+                            Icon(Icons.Rounded.Dns, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Look Up")
+                        }
+                    }
+                    if (state.dnsLoading) {
+                        Spacer(Modifier.height(8.dp))
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    state.dnsResult?.let { dns ->
+                        Spacer(Modifier.height(10.dp))
+                        if (dns.error != null) Text(dns.error, style = MaterialTheme.typography.bodySmall, color = waveColors.bad)
+                        else {
+                            Text("${dns.hostname} found in ${dns.latencyMs} ms", style = MaterialTheme.typography.labelLarge, color = waveColors.good)
+                            dns.addresses.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }
@@ -456,7 +494,7 @@ fun ToolsScreen(
         }
 
         // Saved QR Profiles
-        if (state.preferences.savedWifiProfiles.isNotEmpty()) {
+        if (activeFilter == ToolsFilter.ALL && state.preferences.savedWifiProfiles.isNotEmpty()) {
             item { SectionHeader("Saved Wi-Fi QR Codes") }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -470,7 +508,7 @@ fun ToolsScreen(
                                         Text(profile.security, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
-                                Text("QR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                Text("Show QR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }

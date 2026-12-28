@@ -45,10 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.wavepulse.wifi.model.AppTab
-import app.wavepulse.wifi.model.ThemeMode
 import app.wavepulse.wifi.ui.WavePulseViewModel
 import app.wavepulse.wifi.ui.components.FloatingNavBar
 import app.wavepulse.wifi.ui.components.FloatingTopBar
+import app.wavepulse.wifi.ui.components.PinnedScanFab
 import app.wavepulse.wifi.ui.components.QrShareSheet
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.haptics.rememberWaveHaptics
@@ -153,7 +153,13 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
             }
             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 82.dp, bottom = navBottom + 104.dp)
+            val hasScanFab = state.activeTab == AppTab.DEVICES || state.activeTab == AppTab.ANALYZE
+            val contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = statusTop + 88.dp,
+                bottom = navBottom + if (hasScanFab) 168.dp else 108.dp
+            )
             val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
             Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -174,7 +180,8 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                                 qrSheet = QrSheetData(cfg.ssid, cfg.password, cfg.security, cfg.hiddenSsid)
                             },
                             onNavigateTab = vm::selectTab,
-                            onScanLan = vm::runLanDiscovery
+                            onScanLan = vm::runLanDiscovery,
+                            onRefreshWifi = { vm.refreshAll(userInitiated = true) }
                         )
                         AppTab.DEVICES -> DevicesScreen(
                             state = state,
@@ -247,36 +254,49 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 FloatingTopBar(
                     ssid = state.wifiInfo?.ssid ?: "WavePulse",
                     subtitle = state.wifiInfo?.let {
-                        val chText = if (it.channel > 0) "Ch ${it.channel}" else "${it.frequencyMhz} MHz"
-                        "${it.band.label} · $chText · ${it.rssiDbm} dBm"
+                        val signalWord = when {
+                            it.rssiDbm >= -60 -> "Strong"
+                            it.rssiDbm >= -72 -> "Good"
+                            else -> "Weak"
+                        }
+                        val chText = if (it.channel > 0) "Channel ${it.channel}" else "${it.frequencyMhz} MHz"
+                        "${it.band.label} · $chText · $signalWord"
                     } ?: if (!state.readiness.isWifiEnabled) "Wi-Fi is turned off" else "Not connected to Wi-Fi",
                     badge = state.dataSourceBadge,
                     isScanning = state.isScanning,
                     scrolled = isScrolled,
-                    themeMode = state.preferences.themeMode,
                     onBadgeClick = { vm.selectTab(AppTab.CONFIG) },
                     onRefreshClick = { vm.refreshAll(userInitiated = true) },
-                    onToggleTheme = {
-                        val next = when (state.preferences.themeMode) {
-                            ThemeMode.SYSTEM -> ThemeMode.LIGHT
-                            ThemeMode.LIGHT -> ThemeMode.DARK
-                            ThemeMode.DARK -> ThemeMode.AMOLED
-                            ThemeMode.AMOLED -> ThemeMode.SYSTEM
-                        }
-                        vm.updateThemeMode(next)
-                    },
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
 
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + 88.dp, start = 20.dp, end = 20.dp)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = navBottom + if (hasScanFab) 156.dp else 94.dp, start = 20.dp, end = 20.dp)
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
                         shape = RoundedCornerShape(20.dp),
                         containerColor = MaterialTheme.colorScheme.inverseSurface,
                         contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                    )
+                }
+
+                if (state.activeTab == AppTab.DEVICES) {
+                    PinnedScanFab(
+                        label = "Scan Devices",
+                        isScanning = state.isScanning,
+                        onClick = vm::runLanDiscovery,
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                } else if (state.activeTab == AppTab.ANALYZE) {
+                    PinnedScanFab(
+                        label = "Scan Networks",
+                        isScanning = state.isScanning,
+                        onClick = { vm.refreshAll(userInitiated = true) },
+                        modifier = Modifier.align(Alignment.BottomEnd)
                     )
                 }
 

@@ -3,11 +3,11 @@ package app.wavepulse.wifi.model
 import kotlinx.serialization.Serializable
 
 enum class AppTab(val label: String) {
-    PULSE("Pulse"),
+    PULSE("Home"),
     DEVICES("Devices"),
-    ANALYZE("Analyze"),
+    ANALYZE("Channels"),
     TOOLS("Tools"),
-    CONFIG("Config")
+    CONFIG("Settings")
 }
 
 @Serializable
@@ -15,28 +15,28 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
-    AMOLED("AMOLED")
+    AMOLED("Pure Black")
 }
 
 @Serializable
 enum class HapticIntensity(val label: String) {
     OFF("Off"),
-    SUBTLE("Subtle"),
-    EXPRESSIVE("Expressive")
+    SUBTLE("Light"),
+    EXPRESSIVE("Strong")
 }
 
 @Serializable
 enum class RouterAdapterMode(val label: String, val badge: String) {
-    NONE("No Router API", "LOCAL"),
-    OPENWRT("OpenWrt (ubus)", "OPENWRT"),
-    CUSTOM_REST("Custom REST API", "API")
+    NONE("Not Connected", "LOCAL"),
+    OPENWRT("OpenWrt Router", "OPENWRT"),
+    CUSTOM_REST("Custom API", "API")
 }
 
 enum class DataSourceBadge(val label: String) {
-    LIVE("LIVE"),
-    ROUTER("ROUTER"),
-    LIMITED("LIMITED"),
-    OFFLINE("OFFLINE")
+    LIVE("Live"),
+    ROUTER("Router"),
+    LIMITED("Limited"),
+    OFFLINE("Offline")
 }
 
 @Serializable
@@ -50,7 +50,7 @@ enum class WifiBand(val label: String) {
 enum class DeviceCategory(val label: String) {
     PHONE("Phone"),
     LAPTOP("Laptop"),
-    TV_MEDIA("Media"),
+    TV_MEDIA("TV & Media"),
     GAMING("Gaming"),
     IOT("Smart Home"),
     SERVER("Server"),
@@ -66,9 +66,9 @@ enum class HealthGrade(val label: String) {
 }
 
 enum class SecuritySeverity(val label: String) {
-    HIGH("HIGH"),
-    MEDIUM("MED"),
-    LOW("INFO")
+    HIGH("High Risk"),
+    MEDIUM("Warning"),
+    LOW("Tip")
 }
 
 data class WifiReadiness(

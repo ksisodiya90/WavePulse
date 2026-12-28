@@ -1,7 +1,7 @@
 # WavePulse — Local-First Material 3 Expressive Wi-Fi Manager
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20v2.0.0%20(1.72%20MB)-006879?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.0.0.apk)
-[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=4F54A6)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.0.0)
+[![Download APK](https://img.shields.io/badge/Download-APK%20v2.1.0%20(1.73%20MB)-006879?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.1.0.apk)
+[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=4F54A6)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.1.0)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-006C51?style=for-the-badge&logo=android&logoColor=white)](#download--install)
 
 A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and router management workbench built with **Kotlin**, **Jetpack Compose**, and **Material 3 Expressive** (`androidx.compose.material3:material3:1.5.0-alpha18`).
@@ -14,22 +14,31 @@ A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and
 
 | Build | File | Size | Signatures | SHA-256 |
 | --- | --- | --- | --- | --- |
-| **Latest Release APK (v2.0.0)** | [`WavePulse-v2.0.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.0.0.apk) | **1.72 MB** (`1,798,427` B) | v1 + v2 + v3 | `ea924f39d8fdaa3e6117c04f7026a35e85a0c3fa13c58a283e60f1ebedca2257` |
+| **Latest Release APK (v2.1.0)** | [`WavePulse-v2.1.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.1.0.apk) | **1.73 MB** (`1,814,668` B) | v1 + v2 + v3 | `5a5a1202b82a976e46c1fe8b4340816face865b3cd308b64e1055f608507d2d7` |
 
-- **Direct APK Download**: [Download `WavePulse-v2.0.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.0.0.apk)
-- **GitHub File View**: [`releases/WavePulse-v2.0.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.0.0.apk)
-- **Release Notes**: [WavePulse v2.0.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.0.0)
+- **Direct APK Download**: [Download `WavePulse-v2.1.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.1.0.apk)
+- **GitHub File View**: [`releases/WavePulse-v2.1.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.1.0.apk)
+- **Release Notes**: [WavePulse v2.1.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.1.0)
 - **Source Code ZIP**: [Download main branch ZIP](https://github.com/ksisodiya90/WavePulse/archive/refs/heads/main.zip)
 
 ### Important Android Setup (for live SSID, BSSID & AP Scans)
-1. Install `WavePulse-v2.0.0.apk` (`versionCode 4` — upgrades cleanly over `v1.0.1` and `v1.1.0`; uninstall `v1.0.0-debug` if previously installed).
+1. Install `WavePulse-v2.1.0.apk` (`versionCode 5` — upgrades cleanly over `v1.0.1`, `v1.1.0`, and `v2.0.0`; uninstall `v1.0.0-debug` if previously installed).
 2. Grant **Precise Location** permission when prompted (`ACCESS_FINE_LOCATION` + `NEARBY_WIFI_DEVICES`).
 3. Keep your phone's **Location Services toggle** turned **ON** — Android 10–16 hides SSID, BSSID, and nearby AP scan results when Location is disabled.
-4. Optional: in **Developer Options**, enable **Wi-Fi scan throttling** override for continuous local testing (shortcut included in **Analyze** and **Config**).
+4. Optional: in **Developer Options**, enable **Wi-Fi scan throttling** override for continuous local testing (shortcut included in **Channels** and **Settings**).
 
 ---
 
-## What's New in `v2.0.0` (4-Pillar Local-First Workbench)
+## What's New in `v2.1.0` (Simplified, Easier-to-Read UI)
+
+- **Clearer Tab Names & Icons**: Renamed to **`Home` · `Devices` · `Channels` · `Tools` · `Settings`** with familiar Material icons, outlined active pill highlight, stronger contrast, and a numeric device-count badge on **Devices**.
+- **Better Scan Placement**: Added a pinned thumb-zone **Scan Devices** / **Scan Networks** floating button above the navigation bar on **Devices** and **Channels**, a prominent **Scan Wi-Fi** button inside the **Home** hero card, and a cleaner top bar with a larger tonal refresh button (removed the cramped scrolling toolbar on **Devices** and the tiny theme toggle from the top bar).
+- **Larger, Higher-Contrast Typography & Cards**: Raised font sizes across the board (`labelSmall` 10 → 12 sp, `bodySmall` 12 → 13.5 sp, `bodyMedium` 13 → 15 sp, `labelLarge` 13 → 14 sp) and strengthened card borders and elevation.
+- **Plain-English Labels & Less Clutter**: Replaced technical shorthand (`CCI/ACI/BSS Load`, `TX/RX`, `IE 48`, `Rollback`, `Draft`, `THIS`, `Untrusted`) with everyday wording, added clear headers at the top of every screen, grouped **Tools** with filter chips (`All · Speed · Stability · Scanner`), defaulted **Channels** to your currently connected Wi-Fi band, moved **Display & Vibration** to the top of **Settings**, and placed advanced IP/DHCP details behind a **Show Technical Details** toggle on **Home**.
+
+---
+
+## Included from `v2.0.0` (4-Pillar Local-First Workbench)
 
 ### 1. Local-First Architecture & Privacy
 - **Native SQLite History (`WavePulseDatabase`)**: Offline tables for RSSI/SSID/BSSID snapshots (capped at 1,500), roaming handoff events (200), persistent device inventory, floor-plan heatmap pins, and config audit entries (50).
@@ -70,11 +79,11 @@ On unrooted Android 10–16 devices, the OS blocks `/proc/net/arp`, throttles Wi
 
 ## Features Across 5 Screens
 
-1. **Pulse**: Real Wi-Fi Health Score gauge, live RSSI pulse sparkline, 2×2 telemetry grid, smart tips, 6-factor wavy breakdown, full OS/DHCP/IPv6 details, and **Open Router Admin**.
-2. **Devices**: Expressive `HorizontalFloatingToolbar` (`LAN Scan`, `Add`, `Sort`), Trusted/Untrusted filters, mDNS + UPnP + subnet discovery with OS fingerprint/open-port/VLAN chips, Wake-on-LAN, Web UI/SSH/RTSP/Port actions, editable SQLite metadata, and router-backed access controls.
-3. **Analyze**: 2.4 / 5 / 6 GHz tabs, OS scan-budget card + Dev Options shortcut, Security & Roaming Audit, multi-AP RSSI vs. Time chart, CCI/ACI + BSS Load channel ratings, tap-to-inspect IE modal, interactive tap-to-pin SQLite Heatmap, and Roaming Handoff Log.
-4. **Tools**: Local LAN Throughput (Gateway HTTP / TCP Sink), gateway-first Ping/Jitter/Loss monitor, TTL Traceroute, 20-port TCP scanner, DNS lookup, opt-in Cloudflare HTTPS speed test, and saved Wi-Fi QR cards.
-5. **Config**: Router bridge (`No Router API`, `OpenWrt ubus`, `Custom REST API`), Wi-Fi Panel / Settings / Dev Options shortcuts, `Suggest Profile to OS`, dry-run diff preview with UCI/JSON templates, Config Audit & Rollback, Encrypted Backup export/import (`.wpb`), and Theme/AMOLED/Dynamic Color/Haptics controls.
+1. **Home**: Wi-Fi Health Score gauge, live signal sparkline, **Scan Wi-Fi** & **Share QR** hero buttons, spacious 2×2 Quick Actions grid, 2×2 metrics, plain-English tips, health breakdown, and Connection Details with collapsible Technical Details.
+2. **Devices**: Pinned **Scan Devices** floating button, inline **Add Device** & **Sort** bar, **Total / Online / Trusted / Unknown** badges, search & filter chips, Wake-on-LAN, Web Page/SSH/Camera/Port actions, editable SQLite details, and router-backed access controls.
+3. **Channels**: Pinned **Scan Networks** floating button, 3-column **2.4 / 5 / 6 GHz** picker (defaults to your connected band), scan-limit status, **Best Channel** recommendation with **Use Channel**, Security Warnings, Channel Overlap chart, plain-English Channel Ratings, tap-to-inspect **Network Details**, Signal Over Time, Floor-Plan Signal Map, and Network Switching Log.
+4. **Tools**: Filter chips (**All · Speed · Stability · Scanner**), Local Network Speed (Router Test / iPerf Server), opt-in Internet Speed Test (Cloudflare), Connection Stability (Ping), Route Trace, Port Scanner, DNS Lookup, and Saved Wi-Fi QR Codes.
+5. **Settings**: **Display & Vibration** (Theme / Match Phone Colors / Touch Vibration), Phone Wi-Fi Controls, Router Connection (**Not Connected / OpenWrt Router / Custom API**), Wi-Fi Network Settings with **Preview & Save**, **Restart**, **Save to Phone**, and **Guest QR**, Change History with **Undo**, Saved Data & `.wpb` Encrypted Backup, and Wi-Fi Pause Schedules.
 
 ## Build & Test from Source
 
