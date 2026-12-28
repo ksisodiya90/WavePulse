@@ -59,9 +59,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -383,18 +386,19 @@ private data class NavDestination(
     val isPrime: Boolean = false
 )
 
-// Symmetric 5-slot dock: Home · Devices · [Speed — Prime Center Action] · Channels · Tools
+// 4-tab floating navigation pill (Speed Test is now the detached big circular button at the end)
 private val NavDestinations = listOf(
     NavDestination(AppTab.PULSE, Icons.Rounded.Home, Icons.Outlined.Home),
     NavDestination(AppTab.DEVICES, Icons.Rounded.Devices, Icons.Outlined.Devices),
-    NavDestination(AppTab.SPEED, Icons.Rounded.Speed, Icons.Outlined.Speed, isPrime = true),
     NavDestination(AppTab.ANALYZE, Icons.Rounded.BarChart, Icons.Outlined.BarChart),
     NavDestination(AppTab.TOOLS, Icons.Rounded.Build, Icons.Outlined.Build)
 )
 
 /**
- * High-contrast Material 3 Expressive Floating Navigation Bar keeping uniform button sizing
- * across all 5 destinations while visually emphasizing the center Speed Test prime action.
+ * Floating bottom dock:
+ * [ Home · Devices · Channels · Tools ]   (  Speed  )
+ * The big circular Speed Test button sits last on the right and reports its resting
+ * root coordinates so the full-page Speed Test screen can expand from and shrink back into it.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -402,8 +406,11 @@ fun FloatingNavBar(
     activeTab: AppTab,
     deviceCount: Int,
     isSpeedTesting: Boolean = false,
+    speedOpen: Boolean = false,
     visible: Boolean = true,
     onTabSelected: (AppTab) -> Unit,
+    onSpeedClick: () -> Unit,
+    onSpeedButtonPositioned: (center: Offset, radius: Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val waveColors = LocalWaveColors.current
@@ -415,20 +422,22 @@ fun FloatingNavBar(
         label = "navBarHide"
     )
 
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                translationY = hideProgress * (size.height + 44f)
+                translationY = hideProgress * (size.height + 48f)
                 alpha = (1f - hideProgress * 1.1f).coerceIn(0f, 1f)
             }
             .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        // 4-Tab Floating Pill
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(30.dp),
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(32.dp),
             color = waveColors.floatingSurface,
             tonalElevation = 10.dp,
             shadowElevation = 12.dp,
@@ -438,7 +447,7 @@ fun FloatingNavBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NavDestinations.forEach { dest ->
@@ -457,42 +466,22 @@ fun FloatingNavBar(
                         label = "navIconPop"
                     )
                     val cornerRadius by animateDpAsState(
-                        targetValue = when {
-                            pressed -> 13.dp
-                            dest.isPrime -> 22.dp
-                            selected -> 24.dp
-                            else -> 24.dp
-                        },
+                        targetValue = if (pressed) 14.dp else 26.dp,
                         animationSpec = motion.fastSpatialSpec(),
                         label = "navCorner"
                     )
                     val pillColor by animateColorAsState(
-                        targetValue = when {
-                            dest.isPrime && selected -> MaterialTheme.colorScheme.primary
-                            dest.isPrime -> MaterialTheme.colorScheme.primaryContainer
-                            selected -> MaterialTheme.colorScheme.secondaryContainer
-                            else -> Color.Transparent
-                        },
+                        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navPill"
                     )
                     val pillBorder by animateColorAsState(
-                        targetValue = when {
-                            dest.isPrime && selected -> MaterialTheme.colorScheme.primary
-                            dest.isPrime -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                            selected -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
-                            else -> Color.Transparent
-                        },
+                        targetValue = if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f) else Color.Transparent,
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navPillBorder"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = when {
-                            dest.isPrime && selected -> MaterialTheme.colorScheme.onPrimary
-                            dest.isPrime -> MaterialTheme.colorScheme.onPrimaryContainer
-                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
-                        },
+                        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f),
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navInk"
                     )
@@ -509,7 +498,7 @@ fun FloatingNavBar(
                                 indication = null
                             ) {
                                 if (!selected) {
-                                    if (dest.isPrime) haptics.pulseWave() else haptics.navSelect()
+                                    haptics.navSelect()
                                     onTabSelected(dest.tab)
                                 } else {
                                     haptics.tap()
@@ -523,22 +512,14 @@ fun FloatingNavBar(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                if (dest.isPrime && isSpeedTesting) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.2.dp,
-                                        color = contentColor,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.tab.label,
-                                        tint = contentColor,
-                                        modifier = Modifier
-                                            .size(23.dp)
-                                            .scale(iconPop)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                    contentDescription = dest.tab.label,
+                                    tint = contentColor,
+                                    modifier = Modifier
+                                        .size(23.dp)
+                                        .scale(iconPop)
+                                )
                                 if (dest.tab == AppTab.DEVICES && deviceCount > 0) {
                                     val countText = if (deviceCount > 99) "99+" else "$deviceCount"
                                     Box(
@@ -565,7 +546,7 @@ fun FloatingNavBar(
                                 text = dest.tab.label,
                                 fontSize = 11.5.sp,
                                 lineHeight = 14.sp,
-                                fontWeight = if (selected || dest.isPrime) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = contentColor,
                                 maxLines = 1,
                                 softWrap = false,
@@ -573,6 +554,62 @@ fun FloatingNavBar(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Detached Big Circular Prime Speed Test Button (last button on the right)
+        val speedInteraction = remember { MutableInteractionSource() }
+        val speedPressed by speedInteraction.collectIsPressedAsState()
+        val speedScale by animateFloatAsState(
+            targetValue = if (speedPressed) 0.88f else if (speedOpen) 1.04f else 1f,
+            animationSpec = motion.fastSpatialSpec(),
+            label = "speedCircleScale"
+        )
+        Surface(
+            modifier = Modifier
+                .size(62.dp)
+                .onGloballyPositioned { coords ->
+                    // Capture resting center while dock is visible so circular reveal stays exact
+                    if (visible && hideProgress < 0.05f) {
+                        val pos = coords.positionInRoot()
+                        val sz = coords.size
+                        onSpeedButtonPositioned(
+                            Offset(pos.x + sz.width / 2f, pos.y + sz.height / 2f),
+                            minOf(sz.width, sz.height) / 2f
+                        )
+                    }
+                }
+                .scale(speedScale)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = speedInteraction,
+                    indication = null
+                ) {
+                    haptics.pulseWave()
+                    onSpeedClick()
+                },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            tonalElevation = 10.dp,
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (isSpeedTesting) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.8.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = "Open Speed Test",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(29.dp)
+                    )
                 }
             }
         }
