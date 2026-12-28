@@ -1,7 +1,7 @@
 # WavePulse — Material 3 Expressive Wi-Fi Manager
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20v1.0.0-006879?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/releases/latest/download/WavePulse-v1.0.0-debug.apk)
-[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=4F54A6)](https://github.com/ksisodiya90/WavePulse/releases/latest)
+[![Download APK](https://img.shields.io/badge/Download-APK%20v1.0.0-006879?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v1.0.0-debug.apk)
+[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=4F54A6)](https://github.com/ksisodiya90/WavePulse/releases/tag/v1.0.0)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-006C51?style=for-the-badge&logo=android&logoColor=white)](#download--install)
 
 A native Android Wi-Fi diagnostics, health monitoring, and local router management app crafted with **Kotlin**, **Jetpack Compose**, and **Material 3 Expressive** (`androidx.compose.material3:material3:1.5.0-alpha18`).
@@ -12,10 +12,11 @@ A native Android Wi-Fi diagnostics, health monitoring, and local router manageme
 
 | Build | File | Size | SHA-256 |
 | --- | --- | --- | --- |
-| **Latest Debug APK (v1.0.0)** | [`WavePulse-v1.0.0-debug.apk`](https://github.com/ksisodiya90/WavePulse/releases/latest/download/WavePulse-v1.0.0-debug.apk) | ~20 MB | `76fa8909ec733e22c12eb537de2e2c27e804e1f41dee02d16d680e50a6c5b7b4` |
+| **Latest Debug APK (v1.0.0)** | [`WavePulse-v1.0.0-debug.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v1.0.0-debug.apk) | ~20 MB | `76fa8909ec733e22c12eb537de2e2c27e804e1f41dee02d16d680e50a6c5b7b4` |
 
-- **Direct Download**: [Download `WavePulse-v1.0.0-debug.apk`](https://github.com/ksisodiya90/WavePulse/releases/latest/download/WavePulse-v1.0.0-debug.apk)
-- **All Releases**: [WavePulse Releases](https://github.com/ksisodiya90/WavePulse/releases)
+- **Direct APK Download**: [Download `WavePulse-v1.0.0-debug.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v1.0.0-debug.apk)
+- **GitHub File View**: [`releases/WavePulse-v1.0.0-debug.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v1.0.0-debug.apk)
+- **Release Notes**: [WavePulse v1.0.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v1.0.0)
 - **Source Code ZIP**: [Download main branch ZIP](https://github.com/ksisodiya90/WavePulse/archive/refs/heads/main.zip)
 
 ### How to install on Android
