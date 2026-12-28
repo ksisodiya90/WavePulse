@@ -19,9 +19,12 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import app.wavepulse.wifi.domain.ChannelAnalyzer
+import app.wavepulse.wifi.domain.IeDecoder
 import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.model.ConnectedWifiInfo
+import app.wavepulse.wifi.model.DecodedIeInfo
 import app.wavepulse.wifi.model.NearbyNetwork
+import app.wavepulse.wifi.model.ScanThrottleStatus
 import app.wavepulse.wifi.model.WifiBand
 import app.wavepulse.wifi.model.WifiReadiness
 import kotlinx.coroutines.channels.awaitClose
@@ -341,9 +344,55 @@ class AndroidWifiMonitor(private val context: Context) {
         )
     }
 
+    private val scanTimestamps = ArrayDeque<Long>()
+
+    fun getScanThrottleStatus(): ScanThrottleStatus {
+        val now = System.currentTimeMillis()
+        synchronized(scanTimestamps) {
+            while (scanTimestamps.isNotEmpty() && now - scanTimestamps.first() > 120_000L) {
+                scanTimestamps.removeFirst()
+            }
+            val count = scanTimestamps.size
+            val nextSec = if (count >= 4) {
+                ((120_000L - (now - scanTimestamps.first())) / 1000L).toInt().coerceAtLeast(1)
+            } else 0
+            return ScanThrottleStatus(scansInWindow = count, maxActiveScans = 4, windowSeconds = 120, nextSlotInSeconds = nextSec)
+        }
+    }
+
     /**
-     * Triggers a real Wi-Fi scan and awaits SCAN_RESULTS_AVAILABLE_ACTION (up to 6s).
-     * Returns (results, userNotice). Never fabricates fake networks.
+     * Suggests a saved Wi-Fi network profile via Android 10+ WifiNetworkSuggestion API.
+     */
+    fun suggestWifiProfile(ssid: String, password: String, security: String, hidden: Boolean): Result<String> {
+        val wm = wifiManager ?: return Result.failure(IllegalStateException("Wi-Fi service unavailable"))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return Result.failure(UnsupportedOperationException("WifiNetworkSuggestion requires Android 10+"))
+        }
+        if (ssid.isBlank()) return Result.failure(IllegalArgumentException("Enter a valid SSID"))
+        return runCatching {
+            val builder = android.net.wifi.WifiNetworkSuggestion.Builder()
+                .setSsid(ssid.trim())
+                .setIsHiddenSsid(hidden)
+            when {
+                security.contains("WPA3", true) && password.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                    builder.setWpa3Passphrase(password)
+                }
+                password.isNotEmpty() && !security.contains("Open", true) -> {
+                    builder.setWpa2Passphrase(password)
+                }
+            }
+            val status = wm.addNetworkSuggestions(listOf(builder.build()))
+            when (status) {
+                WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS -> "Suggested \"$ssid\" to Android Wi-Fi"
+                WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE -> "\"$ssid\" is already saved in Android"
+                else -> "Android returned status $status for network suggestion"
+            }
+        }
+    }
+
+    /**
+     * Triggers a real Wi-Fi scan and awaits SCAN_RESULTS_AVAILABLE_ACTION (up to 6.5s).
+     * Decodes 802.11 Information Elements (API 30+), Wi-Fi standard, and local OUI vendor.
      */
     @SuppressLint("MissingPermission")
     suspend fun scanNearbyNetworks(currentBssid: String?): Pair<List<NearbyNetwork>, String?> {
@@ -360,6 +409,10 @@ class AndroidWifiMonitor(private val context: Context) {
         }
 
         val freshAccepted = awaitFreshScan(wm)
+        if (freshAccepted) {
+            synchronized(scanTimestamps) { scanTimestamps.addLast(System.currentTimeMillis()) }
+        }
+        val throttle = getScanThrottleStatus()
         val raw = runCatching { wm.scanResults }.getOrNull().orEmpty()
         val mapped = raw.map { sr ->
             val apSsid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -367,22 +420,49 @@ class AndroidWifiMonitor(private val context: Context) {
             } else {
                 @Suppress("DEPRECATION") sr.SSID
             }
+            val bssid = sr.BSSID ?: ""
+            val ieInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    val pairs = sr.informationElements.map { ie ->
+                        val bb = ie.bytes
+                        val copy = ByteArray(bb.remaining())
+                        bb.duplicate().get(copy)
+                        ie.id to copy
+                    }
+                    IeDecoder.decode(pairs)
+                }.getOrDefault(DecodedIeInfo())
+            } else DecodedIeInfo()
+            val standard = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                when (sr.wifiStandard) {
+                    ScanResult.WIFI_STANDARD_11BE -> "Wi-Fi 7"
+                    ScanResult.WIFI_STANDARD_11AX -> "Wi-Fi 6"
+                    ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5"
+                    ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4"
+                    ScanResult.WIFI_STANDARD_LEGACY -> "Legacy"
+                    else -> "Unknown"
+                }
+            } else "Legacy"
             NearbyNetwork(
                 ssid = apSsid?.takeIf { it.isNotBlank() } ?: "Hidden Network",
-                bssid = sr.BSSID ?: "",
+                bssid = bssid,
                 rssiDbm = sr.level,
                 frequencyMhz = sr.frequency,
                 channel = ChannelAnalyzer.frequencyToChannel(sr.frequency),
                 band = ChannelAnalyzer.frequencyToBand(sr.frequency),
                 channelWidthMhz = mapChannelWidth(sr.channelWidth),
                 security = parseSecurity(sr.capabilities.orEmpty()),
-                isCurrent = !currentBssid.isNullOrBlank() && sr.BSSID.equals(currentBssid, ignoreCase = true),
+                wifiStandard = standard,
+                vendor = if (bssid.isNotBlank()) OuiVendorLookup.lookup(bssid) else "",
+                ieInfo = ieInfo,
+                isCurrent = !currentBssid.isNullOrBlank() && bssid.equals(currentBssid, ignoreCase = true),
                 isLive = true
             )
         }.sortedByDescending { it.rssiDbm }
 
         val notice = when {
             mapped.isEmpty() -> "No nearby Wi-Fi APs returned by Android yet. Try again in a moment."
+            !freshAccepted && throttle.isLikelyThrottled ->
+                "Showing cached scan — Android throttled active scans (${throttle.scansInWindow}/4 used, next slot in ${throttle.nextSlotInSeconds}s). Toggle Developer Options → Wi-Fi scan throttling to override."
             !freshAccepted -> "Showing latest cached OS scan (Android throttles active scans to 4 per 2 min)."
             else -> null
         }

@@ -5,13 +5,16 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import app.wavepulse.wifi.domain.DeviceFingerprinter
 import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.model.DeviceCategory
 import app.wavepulse.wifi.model.DnsRecordResult
+import app.wavepulse.wifi.model.LocalThroughputState
 import app.wavepulse.wifi.model.NetworkDevice
 import app.wavepulse.wifi.model.PortScanResult
 import app.wavepulse.wifi.model.SpeedTestLiveState
 import app.wavepulse.wifi.model.SpeedTestResult
+import app.wavepulse.wifi.model.TracerouteHop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -226,21 +229,23 @@ class LanScanner {
                         22 in openPorts -> "Linux / SSH Host (.$host)"
                         else -> "LAN Host .$host"
                     }
-                    val category = when {
-                        ip == gatewayIp -> DeviceCategory.SERVER
-                        62078 in openPorts -> DeviceCategory.PHONE
-                        631 in openPorts || 9100 in openPorts || 554 in openPorts || 8123 in openPorts -> DeviceCategory.IOT
-                        445 in openPorts -> DeviceCategory.LAPTOP
-                        22 in openPorts -> DeviceCategory.SERVER
-                        else -> DeviceCategory.UNKNOWN
-                    }
+                    val vendor = if (mac.isNotBlank()) OuiVendorLookup.lookup(mac) else "MAC hidden by Android"
+                    val (osFp, fpCat) = DeviceFingerprinter.fingerprint(
+                        openPorts = openPorts,
+                        banner = friendly,
+                        vendor = vendor,
+                        isGateway = ip == gatewayIp
+                    )
+                    val category = if (fpCat != DeviceCategory.UNKNOWN) fpCat else DeviceCategory.UNKNOWN
                     onFound(
                         NetworkDevice(
                             id = "lan-$ip",
                             mac = mac,
                             ip = ip,
                             name = friendly,
-                            vendor = if (mac.isNotBlank()) OuiVendorLookup.lookup(mac) else "MAC hidden by Android",
+                            osFingerprint = osFp,
+                            openPorts = openPorts.sorted(),
+                            vendor = vendor,
                             category = category,
                             isDiscoveredLive = true,
                             discoveredVia = if (ip == gatewayIp) "Gateway" else "Subnet"
@@ -692,6 +697,184 @@ class LanScanner {
             ) to result
         )
     }.flowOn(Dispatchers.IO)
+
+    /**
+     * Real local LAN throughput test (zero external server required).
+     * Modes:
+     * - "TCP Sink": pushes 16 MB stream to a local host:port (e.g. `nc -l -p 5201 > /dev/null` or iperf/echo server)
+     * - "Gateway HTTP": repeatedly fetches gateway root page over LAN to measure HTTP response rate
+     */
+    fun runLocalThroughputTest(
+        targetHost: String,
+        port: Int,
+        useGatewayHttp: Boolean
+    ): Flow<LocalThroughputState> = flow {
+        val host = targetHost.trim()
+        if (!NetworkFormatters.isSafeRouterHost(host)) {
+            emit(LocalThroughputState(targetHost = host, targetPort = port, error = "Enter a valid LAN IP or hostname"))
+            return@flow
+        }
+        emit(
+            LocalThroughputState(
+                running = true,
+                targetHost = host,
+                targetPort = port,
+                mode = if (useGatewayHttp) "Gateway HTTP" else "TCP Sink",
+                status = if (useGatewayHttp) "Connecting to http://$host/…" else "Connecting to $host:$port…"
+            )
+        )
+        if (useGatewayHttp) {
+            if (!NetworkFormatters.isPrivateLanHost(host)) {
+                emit(LocalThroughputState(targetHost = host, targetPort = port, mode = "Gateway HTTP", error = "Gateway HTTP test is restricted to private LAN hosts"))
+                return@flow
+            }
+            var totalBytes = 0L
+            val startNs = System.nanoTime()
+            var loops = 0
+            val deadline = System.currentTimeMillis() + 4000L
+            var failMsg: String? = null
+            while (System.currentTimeMillis() < deadline) {
+                var conn: HttpURLConnection? = null
+                val res = runCatching {
+                    conn = (URL("http://$host/").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 1500
+                        readTimeout = 2000
+                        instanceFollowRedirects = false
+                    }
+                    val data = conn!!.inputStream.use { readLimited(it, 256 * 1024) }
+                    data.toByteArray(Charsets.UTF_8).size.toLong()
+                }
+                conn?.disconnect()
+                if (res.isFailure) {
+                    failMsg = res.exceptionOrNull()?.message?.take(80) ?: "Connection refused"
+                    break
+                }
+                val got = res.getOrThrow()
+                totalBytes += got
+                loops++
+                val secs = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                val mbps = ((totalBytes * 8.0) / 1_000_000.0 / secs).toFloat()
+                emit(
+                    LocalThroughputState(
+                        running = true,
+                        targetHost = host,
+                        targetPort = 80,
+                        mode = "Gateway HTTP",
+                        mbps = mbps,
+                        bytesTransferred = totalBytes,
+                        status = "Fetched $loops× from $host"
+                    )
+                )
+            }
+            val secs = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+            val finalMbps = ((totalBytes * 8.0) / 1_000_000.0 / secs).toFloat()
+            emit(
+                LocalThroughputState(
+                    running = false,
+                    targetHost = host,
+                    targetPort = 80,
+                    mode = "Gateway HTTP",
+                    mbps = finalMbps,
+                    bytesTransferred = totalBytes,
+                    status = if (failMsg == null) "Complete ($loops HTTP requests)" else "Stopped",
+                    error = if (totalBytes == 0L) failMsg else null
+                )
+            )
+        } else {
+            val safePort = port.coerceIn(1, 65535)
+            var sent = 0L
+            val startNs = System.nanoTime()
+            val err = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(host, safePort), 2500)
+                    socket.soTimeout = 4000
+                    val buf = ByteArray(32 * 1024)
+                    val out = socket.getOutputStream()
+                    val deadline = System.currentTimeMillis() + 4500L
+                    var lastEmit = startNs
+                    while (System.currentTimeMillis() < deadline) {
+                        out.write(buf)
+                        sent += buf.size
+                        val nowNs = System.nanoTime()
+                        if (nowNs - lastEmit >= 160_000_000L) {
+                            val secs = ((nowNs - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                            emit(
+                                LocalThroughputState(
+                                    running = true,
+                                    targetHost = host,
+                                    targetPort = safePort,
+                                    mode = "TCP Sink",
+                                    mbps = ((sent * 8.0) / 1_000_000.0 / secs).toFloat(),
+                                    bytesTransferred = sent,
+                                    status = "Streaming TCP to $host:$safePort…"
+                                )
+                            )
+                            lastEmit = nowNs
+                        }
+                    }
+                    out.flush()
+                }
+            }.exceptionOrNull()?.message?.take(90)
+            val secs = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+            emit(
+                LocalThroughputState(
+                    running = false,
+                    targetHost = host,
+                    targetPort = safePort,
+                    mode = "TCP Sink",
+                    mbps = if (sent > 0L) ((sent * 8.0) / 1_000_000.0 / secs).toFloat() else 0f,
+                    bytesTransferred = sent,
+                    status = if (sent > 0L) "Complete" else "Unreachable",
+                    error = if (sent == 0L) {
+                        "Run a LAN sink on $host:$safePort (e.g. `nc -l -p $safePort > /dev/null` or iperf3 -s) — ${err ?: "refused"}"
+                    } else null
+                )
+            )
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * Real hop-by-hop traceroute via /system/bin/ping with incrementing TTL (safe ProcessBuilder array args).
+     */
+    suspend fun runTraceroute(target: String, maxHops: Int = 12): Pair<List<TracerouteHop>, String?> =
+        withContext(Dispatchers.IO) {
+            val host = target.trim()
+            if (!NetworkFormatters.isSafeRouterHost(host)) {
+                return@withContext emptyList<TracerouteHop>() to "Enter a valid IP or hostname"
+            }
+            val cleanHost = host.substringBefore(":")
+            val targetIp = runCatching { InetAddress.getByName(cleanHost).hostAddress }.getOrNull()
+                ?: return@withContext emptyList<TracerouteHop>() to "Could not resolve $cleanHost"
+            val hops = mutableListOf<TracerouteHop>()
+            var hitError: String? = null
+
+            for (ttl in 1..maxHops) {
+                val startNs = System.nanoTime()
+                val procRes = runCatching {
+                    val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", "-t", ttl.toString(), targetIp)
+                        .redirectErrorStream(true)
+                        .start()
+                    val output = proc.inputStream.bufferedReader().use { it.readText() }
+                    proc.waitFor()
+                    output
+                }
+                if (procRes.isFailure) {
+                    hitError = "ICMP ping binary unavailable on this Android build"
+                    break
+                }
+                val output = procRes.getOrThrow()
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000f
+                val fromIp = Regex("from\\s+([0-9.]+)", RegexOption.IGNORE_CASE).find(output)?.groupValues?.getOrNull(1)
+                val rtt = Regex("time=([0-9.]+)\\s*ms", RegexOption.IGNORE_CASE).find(output)?.groupValues?.getOrNull(1)?.toFloatOrNull()
+                if (fromIp != null) {
+                    hops += TracerouteHop(hop = ttl, ip = fromIp, rttMs = rtt ?: elapsedMs)
+                    if (fromIp == targetIp) break
+                } else {
+                    hops += TracerouteHop(hop = ttl, ip = "*", rttMs = null, timedOut = true)
+                }
+            }
+            hops to hitError
+        }
 
     private fun readLimited(stream: java.io.InputStream, maxBytes: Int): String {
         val buf = ByteArray(2048)

@@ -1,5 +1,7 @@
 package app.wavepulse.wifi.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
@@ -37,7 +41,10 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,8 +96,8 @@ import kotlin.math.roundToInt
 private enum class DeviceFilter(val label: String) {
     ALL("All"),
     ONLINE("Online"),
-    LIMITED("Limited"),
-    PAUSED("Paused"),
+    TRUSTED("Trusted"),
+    UNKNOWN("Untrusted"),
     BLOCKED("Blocked"),
     GUEST("Guest")
 }
@@ -106,7 +114,7 @@ fun DevicesScreen(
     onToggleBlocked: (NetworkDevice) -> Unit,
     onSetBandwidthLimit: (NetworkDevice, Int?, Int?) -> Unit,
     onPauseDevice: (NetworkDevice, Int?) -> Unit,
-    onRenameDevice: (NetworkDevice, String) -> Unit,
+    onUpdateMeta: (NetworkDevice, String, String, Boolean, DeviceCategory, String, String, String) -> Unit,
     onWakeDevice: (NetworkDevice) -> Unit,
     onPortScanDevice: (String) -> Unit
 ) {
@@ -114,39 +122,43 @@ fun DevicesScreen(
     val waveColors = LocalWaveColors.current
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(DeviceFilter.ALL) }
-    var sortByTraffic by remember { mutableStateOf(true) }
+    var sortByName by remember { mutableStateOf(false) }
     var selectedDevice by remember { mutableStateOf<NetworkDevice?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(state.devices, search, filter, sortByTraffic) {
+    val filtered = remember(state.devices, search, filter, sortByName) {
         state.devices
             .filter { d ->
                 val matchesSearch = search.isBlank() ||
                     d.displayName.contains(search, true) ||
                     d.ip.contains(search, true) ||
                     d.mac.contains(search, true) ||
-                    d.vendor.contains(search, true)
+                    d.vendor.contains(search, true) ||
+                    d.osFingerprint.contains(search, true) ||
+                    d.notes.contains(search, true)
                 val matchesFilter = when (filter) {
                     DeviceFilter.ALL -> true
-                    DeviceFilter.ONLINE -> d.isOnline && !d.isBlocked && !d.isPaused
-                    DeviceFilter.LIMITED -> d.hasSpeedLimit
-                    DeviceFilter.PAUSED -> d.isPaused
+                    DeviceFilter.ONLINE -> d.isOnline && !d.isBlocked
+                    DeviceFilter.TRUSTED -> d.isTrusted
+                    DeviceFilter.UNKNOWN -> !d.isTrusted && !d.isCurrentDevice
                     DeviceFilter.BLOCKED -> d.isBlocked
                     DeviceFilter.GUEST -> d.isGuest
                 }
                 matchesSearch && matchesFilter
             }
             .let { list ->
-                if (sortByTraffic) {
-                    list.sortedWith(compareByDescending<NetworkDevice> { it.isCurrentDevice }.thenByDescending { it.downloadMbpsNow + it.uploadMbpsNow })
-                } else {
+                if (sortByName) {
                     list.sortedWith(compareByDescending<NetworkDevice> { it.isCurrentDevice }.thenBy { it.displayName.lowercase() })
+                } else {
+                    list.sortedWith(compareByDescending<NetworkDevice> { it.isCurrentDevice }.thenByDescending { it.isOnline }.thenBy { it.ip })
                 }
             }
     }
 
     val liveSelected = selectedDevice?.let { sel ->
-        state.devices.firstOrNull { it.mac.equals(sel.mac, true) } ?: sel
+        state.devices.firstOrNull { it.ip == sel.ip && it.ip.isNotBlank() }
+            ?: state.devices.firstOrNull { it.mac == sel.mac && it.mac.isNotBlank() }
+            ?: sel
     }
 
     LazyColumn(
@@ -155,7 +167,6 @@ fun DevicesScreen(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Expressive HorizontalFloatingToolbar action strip
         item {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 HorizontalFloatingToolbar(
@@ -163,40 +174,22 @@ fun DevicesScreen(
                     colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
                     shape = CircleShape
                 ) {
-                    FilledTonalButton(
-                        onClick = {
-                            haptics.pulseWave()
-                            onScanLan()
-                        },
-                        shape = CircleShape
-                    ) {
+                    FilledTonalButton(onClick = { haptics.pulseWave(); onScanLan() }, shape = CircleShape) {
                         Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("LAN Scan")
                     }
                     Spacer(Modifier.width(6.dp))
-                    Button(
-                        onClick = {
-                            haptics.tap()
-                            showAddDialog = true
-                        },
-                        shape = CircleShape
-                    ) {
+                    Button(onClick = { haptics.tap(); showAddDialog = true }, shape = CircleShape) {
                         Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add")
                     }
                     Spacer(Modifier.width(6.dp))
-                    TextButton(
-                        onClick = {
-                            haptics.toggle(!sortByTraffic)
-                            sortByTraffic = !sortByTraffic
-                        },
-                        shape = CircleShape
-                    ) {
+                    TextButton(onClick = { haptics.toggle(!sortByName); sortByName = !sortByName }, shape = CircleShape) {
                         Icon(Icons.Rounded.FilterList, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (sortByTraffic) "Traffic" else "A–Z")
+                        Text(if (sortByName) "A–Z" else "IP")
                     }
                 }
             }
@@ -204,10 +197,7 @@ fun DevicesScreen(
 
         if (state.isScanning && state.scanProgressLabel.isNotBlank()) {
             item {
-                ExpressiveCard(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    cornerRadius = 22.dp
-                ) {
+                ExpressiveCard(containerColor = MaterialTheme.colorScheme.secondaryContainer, cornerRadius = 22.dp) {
                     Text(state.scanProgressLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     Spacer(Modifier.height(8.dp))
                     LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -215,25 +205,20 @@ fun DevicesScreen(
             }
         }
 
-        // Summary counters
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryBadge("Total", "${state.devices.size}", MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f))
-                SummaryBadge("Limited", "${state.devices.count { it.hasSpeedLimit }}", MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f))
-                SummaryBadge("Paused", "${state.devices.count { it.isPaused }}", waveColors.warnContainer, Modifier.weight(1f))
-                SummaryBadge("Blocked", "${state.devices.count { it.isBlocked }}", waveColors.badContainer, Modifier.weight(1f))
+                SummaryBadge("Online", "${state.devices.count { it.isOnline }}", waveColors.goodContainer, Modifier.weight(1f))
+                SummaryBadge("Trusted", "${state.devices.count { it.isTrusted }}", MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f))
+                SummaryBadge("Untrusted", "${state.devices.count { !it.isTrusted && !it.isCurrentDevice }}", waveColors.warnContainer, Modifier.weight(1f))
             }
         }
 
-        // Search input
         item {
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = { Text("Search name, IP, MAC, vendor…") },
+                placeholder = { Text("Search name, IP, MAC, OS, notes…") },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 singleLine = true,
                 shape = CircleShape,
@@ -241,22 +226,10 @@ fun DevicesScreen(
             )
         }
 
-        // Filter Chips
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeviceFilter.entries.forEach { f ->
-                    FilterChip(
-                        selected = filter == f,
-                        onClick = {
-                            haptics.navSelect()
-                            filter = f
-                        },
-                        label = { Text(f.label) },
-                        shape = CircleShape
-                    )
+                    FilterChip(selected = filter == f, onClick = { haptics.navSelect(); filter = f }, label = { Text(f.label) }, shape = CircleShape)
                 }
             }
         }
@@ -264,30 +237,21 @@ fun DevicesScreen(
         if (filtered.isEmpty()) {
             item {
                 ExpressiveCard(cornerRadius = 26.dp) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.DevicesOther, null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
-                        Text("No matching devices", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Tap LAN Scan to probe your local subnet or Add to whitelist a MAC address.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("No devices found yet", style = MaterialTheme.typography.titleSmall)
+                        Text("Tap LAN Scan to run mDNS, UPnP, and subnet discovery on your Wi-Fi.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         } else {
-            items(filtered, key = { it.id + it.mac }) { device ->
+            items(filtered, key = { it.id + it.ip + it.mac }) { device ->
                 DeviceRowCard(
                     device = device,
+                    routerLinked = state.routerConnected,
                     onClick = { selectedDevice = device },
-                    onToggleBlock = {
-                        haptics.blockOrAlert()
-                        onToggleBlocked(device)
-                    }
+                    onToggleBlock = { haptics.blockOrAlert(); onToggleBlocked(device) }
                 )
             }
         }
@@ -296,37 +260,18 @@ fun DevicesScreen(
     if (liveSelected != null) {
         DeviceControlSheet(
             device = liveSelected,
+            routerLinked = state.routerConnected,
             onDismiss = { selectedDevice = null },
-            onToggleBlocked = {
-                haptics.blockOrAlert()
-                onToggleBlocked(liveSelected)
-            },
-            onRemove = {
-                haptics.blockOrAlert()
-                onRemoveDevice(liveSelected)
-                selectedDevice = null
-            },
-            onSaveLimits = { down, up ->
+            onToggleBlocked = { haptics.blockOrAlert(); onToggleBlocked(liveSelected) },
+            onRemove = { haptics.blockOrAlert(); onRemoveDevice(liveSelected); selectedDevice = null },
+            onSaveLimits = { down, up -> haptics.success(); onSetBandwidthLimit(liveSelected, down, up) },
+            onPause = { mins -> haptics.toggle(mins != null); onPauseDevice(liveSelected, mins) },
+            onSaveMeta = { nick, notes, trusted, cat, staticIp, vlan, mac ->
                 haptics.success()
-                onSetBandwidthLimit(liveSelected, down, up)
+                onUpdateMeta(liveSelected, nick, notes, trusted, cat, staticIp, vlan, mac)
             },
-            onPause = { mins ->
-                haptics.toggle(mins != null)
-                onPauseDevice(liveSelected, mins)
-            },
-            onRename = { nick ->
-                haptics.success()
-                onRenameDevice(liveSelected, nick)
-            },
-            onWake = {
-                haptics.pulseWave()
-                onWakeDevice(liveSelected)
-            },
-            onPortScan = {
-                haptics.tap()
-                selectedDevice = null
-                onPortScanDevice(liveSelected.ip)
-            }
+            onWake = { haptics.pulseWave(); onWakeDevice(liveSelected) },
+            onPortScan = { haptics.tap(); selectedDevice = null; onPortScanDevice(liveSelected.ip) }
         )
     }
 
@@ -345,10 +290,7 @@ fun DevicesScreen(
 @Composable
 private fun SummaryBadge(label: String, count: String, container: Color, modifier: Modifier = Modifier) {
     Surface(modifier = modifier, shape = RoundedCornerShape(18.dp), color = container) {
-        Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Column(modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(count, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
@@ -359,6 +301,7 @@ private fun SummaryBadge(label: String, count: String, container: Color, modifie
 @Composable
 private fun DeviceRowCard(
     device: NetworkDevice,
+    routerLinked: Boolean,
     onClick: () -> Unit,
     onToggleBlock: () -> Unit
 ) {
@@ -371,17 +314,16 @@ private fun DeviceRowCard(
         DeviceCategory.SERVER -> MaterialShapes.Diamond.toShape()
         else -> MaterialShapes.Sunny.toShape()
     }
-    val icon = categoryIcon(device.category)
     val avatarBg = when {
         device.isBlocked -> waveColors.badContainer
-        device.isPaused -> waveColors.warnContainer
         device.isCurrentDevice -> MaterialTheme.colorScheme.primaryContainer
+        !device.isTrusted -> waveColors.warnContainer.copy(alpha = 0.7f)
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val avatarTint = when {
         device.isBlocked -> waveColors.bad
-        device.isPaused -> waveColors.warn
         device.isCurrentDevice -> MaterialTheme.colorScheme.onPrimaryContainer
+        !device.isTrusted -> waveColors.warn
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -390,45 +332,25 @@ private fun DeviceRowCard(
         cornerRadius = 24.dp,
         onClick = onClick
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(avatarShape)
-                    .background(avatarBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, null, tint = avatarTint, modifier = Modifier.size(22.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(modifier = Modifier.size(46.dp).clip(avatarShape).background(avatarBg), contentAlignment = Alignment.Center) {
+                Icon(categoryIcon(device.category), null, tint = avatarTint, modifier = Modifier.size(22.dp))
             }
-
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = device.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                    Text(device.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (device.isTrusted) {
+                        Icon(Icons.Rounded.VerifiedUser, "Trusted", tint = waveColors.good, modifier = Modifier.size(15.dp))
+                    }
                     if (device.isCurrentDevice) {
                         StatusChip("THIS", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                    } else if (device.isDiscoveredLive) {
-                        StatusChip("LAN", waveColors.goodContainer, waveColors.onGoodContainer)
-                    }
-                    if (device.isGuest) {
-                        StatusChip("GUEST", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
                     }
                 }
                 Text(
-                    text = buildString {
-                        append(device.ip)
-                        if (device.vendor.isNotBlank()) append(" · ${device.vendor}")
-                        device.band?.let { append(" · ${it.label}") }
+                    buildString {
+                        append(device.ip.ifBlank { device.mac })
+                        if (device.osFingerprint.isNotBlank()) append(" · ${device.osFingerprint}")
+                        else if (device.vendor.isNotBlank()) append(" · ${device.vendor}")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -436,49 +358,22 @@ private fun DeviceRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     if (device.discoveredVia.isNotBlank()) {
                         StatusChip(device.discoveredVia, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (device.downloadMbpsNow > 0f || device.uploadMbpsNow > 0f) {
-                        Text(
-                            text = "↓ ${NetworkFormatters.formatMbps(device.downloadMbpsNow)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = waveColors.chartDownload,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "↑ ${NetworkFormatters.formatMbps(device.uploadMbpsNow)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = waveColors.chartUpload,
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (device.openPorts.isNotEmpty()) {
+                        StatusChip("${device.openPorts.size} port(s)", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                     }
-                    if (device.hasSpeedLimit) {
-                        StatusChip(
-                            "CAP ${device.downloadLimitMbps ?: "∞"}/${device.uploadLimitMbps ?: "∞"}",
-                            MaterialTheme.colorScheme.secondaryContainer,
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                    if (device.vlanNote.isNotBlank()) {
+                        StatusChip("VLAN ${device.vlanNote}", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
                     }
-                    if (device.isPaused) {
-                        StatusChip(
-                            NetworkFormatters.formatRemainingTime(device.pausedUntilEpochMs).ifEmpty { "PAUSED" },
-                            waveColors.warnContainer,
-                            waveColors.warn
-                        )
-                    }
-                    if (device.isBlocked) {
-                        StatusChip("BLOCKED", waveColors.badContainer, waveColors.bad)
-                    }
+                    if (device.isBlocked) StatusChip("BLOCKED", waveColors.badContainer, waveColors.bad)
+                    if (!device.isOnline) StatusChip("OFFLINE", MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.outline)
                 }
             }
-
-            if (!device.isCurrentDevice) {
-                Switch(
-                    checked = !device.isBlocked,
-                    onCheckedChange = { onToggleBlock() }
-                )
+            if (!device.isCurrentDevice && routerLinked) {
+                Switch(checked = !device.isBlocked, onCheckedChange = { onToggleBlock() })
             }
         }
     }
@@ -487,13 +382,7 @@ private fun DeviceRowCard(
 @Composable
 private fun StatusChip(text: String, bg: Color, fg: Color) {
     Surface(shape = CircleShape, color = bg) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
+        Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
     }
 }
 
@@ -501,26 +390,34 @@ private fun StatusChip(text: String, bg: Color, fg: Color) {
 @Composable
 private fun DeviceControlSheet(
     device: NetworkDevice,
+    routerLinked: Boolean,
     onDismiss: () -> Unit,
     onToggleBlocked: () -> Unit,
     onRemove: () -> Unit,
-    onSaveLimits: (downMbps: Int?, upMbps: Int?) -> Unit,
-    onPause: (minutes: Int?) -> Unit,
-    onRename: (String) -> Unit,
+    onSaveLimits: (Int?, Int?) -> Unit,
+    onPause: (Int?) -> Unit,
+    onSaveMeta: (String, String, Boolean, DeviceCategory, String, String, String) -> Unit,
     onWake: () -> Unit,
     onPortScan: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = LocalWaveHaptics.current
     val waveColors = LocalWaveColors.current
 
-    var downSlider by remember(device.mac) { mutableFloatStateOf((device.downloadLimitMbps ?: 200).toFloat()) }
-    var upSlider by remember(device.mac) { mutableFloatStateOf((device.uploadLimitMbps ?: 100).toFloat()) }
-    var downUnlimited by remember(device.mac) { mutableStateOf(device.downloadLimitMbps == null) }
-    var upUnlimited by remember(device.mac) { mutableStateOf(device.uploadLimitMbps == null) }
-    var lastDownDetent by remember { mutableIntStateOf(-1) }
-    var lastUpDetent by remember { mutableIntStateOf(-1) }
-    var nickname by remember(device.mac) { mutableStateOf(device.customNickname ?: device.name) }
+    var nickname by remember(device.id) { mutableStateOf(device.customNickname ?: device.name) }
+    var notes by remember(device.id) { mutableStateOf(device.notes) }
+    var manualMac by remember(device.id) { mutableStateOf(device.mac) }
+    var staticIp by remember(device.id) { mutableStateOf(device.staticIpNote) }
+    var vlan by remember(device.id) { mutableStateOf(device.vlanNote) }
+    var trusted by remember(device.id) { mutableStateOf(device.isTrusted) }
+    var category by remember(device.id) { mutableStateOf(device.category) }
+
+    var downSlider by remember(device.id) { mutableFloatStateOf((device.downloadLimitMbps ?: 100).toFloat()) }
+    var upSlider by remember(device.id) { mutableFloatStateOf((device.uploadLimitMbps ?: 50).toFloat()) }
+    var downUnlimited by remember(device.id) { mutableStateOf(device.downloadLimitMbps == null) }
+    var upUnlimited by remember(device.id) { mutableStateOf(device.uploadLimitMbps == null) }
+    var lastDetent by remember { mutableIntStateOf(-1) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -531,217 +428,153 @@ private fun DeviceControlSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(categoryIcon(device.category), null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Box(modifier = Modifier.size(46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(categoryIcon(category), null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(device.displayName, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${device.ip} · ${device.mac.ifBlank { "MAC hidden by Android" }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                device.signalDbm?.let { rssi ->
-                    StatusChip(
-                        "$rssi dBm",
-                        MaterialTheme.colorScheme.surfaceContainerHighest,
-                        MaterialTheme.colorScheme.onSurface
-                    )
+                    Text("${device.ip.ifBlank { "No IP" }} · ${device.mac.ifBlank { "MAC hidden by Android" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (device.osFingerprint.isNotBlank()) {
+                        Text(device.osFingerprint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
 
-            // Per-device speed limit controls
-            ExpressiveCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, cornerRadius = 24.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Text("Speed Limit (QoS)", style = MaterialTheme.typography.titleSmall)
+            if (device.openPorts.isNotEmpty()) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    device.openPorts.forEach { port ->
+                        StatusChip("TCP $port", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                     }
-                    Text(
-                        "Today: ${NetworkFormatters.formatDataMb(device.totalTodayMb)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-
-                // Download limit
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Download Cap", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        if (downUnlimited) "Unlimited" else "${downSlider.roundToInt()} Mbps",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = waveColors.chartDownload
-                    )
-                }
-                Slider(
-                    value = downSlider,
-                    onValueChange = {
-                        downUnlimited = false
-                        downSlider = it
-                        val bucket = (it / 10f).roundToInt()
-                        if (bucket != lastDownDetent) {
-                            lastDownDetent = bucket
-                            haptics.sliderDetent()
-                        }
-                    },
-                    valueRange = 1f..200f
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    FilterChip(
-                        selected = downUnlimited,
-                        onClick = { haptics.tap(); downUnlimited = true },
-                        label = { Text("Unlimited") },
-                        shape = CircleShape
-                    )
-                    listOf(5, 15, 25, 50, 100).forEach { preset ->
-                        FilterChip(
-                            selected = !downUnlimited && downSlider.roundToInt() == preset,
-                            onClick = {
-                                haptics.sliderDetent()
-                                downUnlimited = false
-                                downSlider = preset.toFloat()
-                            },
-                            label = { Text("$preset") },
-                            shape = CircleShape
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // Upload limit
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Upload Cap", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        if (upUnlimited) "Unlimited" else "${upSlider.roundToInt()} Mbps",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = waveColors.chartUpload
-                    )
-                }
-                Slider(
-                    value = upSlider,
-                    onValueChange = {
-                        upUnlimited = false
-                        upSlider = it
-                        val bucket = (it / 5f).roundToInt()
-                        if (bucket != lastUpDetent) {
-                            lastUpDetent = bucket
-                            haptics.sliderDetent()
-                        }
-                    },
-                    valueRange = 1f..100f
-                )
-
-                Button(
-                    onClick = {
-                        onSaveLimits(
-                            if (downUnlimited) null else downSlider.roundToInt(),
-                            if (upUnlimited) null else upSlider.roundToInt()
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text("Apply Speed Limits")
                 }
             }
 
-            // Focus / Parental pause chips
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Rounded.PauseCircle, null, tint = waveColors.warn, modifier = Modifier.size(18.dp))
-                listOf(15 to "15m", 30 to "30m", 60 to "1h", 120 to "2h").forEach { (mins, lbl) ->
+            // Direct Device Actions (Web UI, SSH, RTSP, WoL, Port Scan)
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (NetworkFormatters.isValidIpv4(device.ip)) {
                     FilledTonalButton(
-                        onClick = { onPause(mins) },
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) { Text("Pause $lbl") }
+                        onClick = { haptics.tap(); runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${device.ip}"))) } },
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp)); Text("Web UI")
+                    }
+                    OutlinedButton(
+                        onClick = { haptics.tap(); runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("ssh://${device.ip}"))) } },
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Rounded.Terminal, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp)); Text("SSH")
+                    }
+                    OutlinedButton(
+                        onClick = { haptics.tap(); runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("rtsp://${device.ip}:554"))) } },
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Rounded.Videocam, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp)); Text("RTSP")
+                    }
+                    OutlinedButton(onClick = onPortScan, shape = CircleShape) {
+                        Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp)); Text("Ports")
+                    }
                 }
-                if (device.isPaused) {
-                    OutlinedButton(onClick = { onPause(null) }, shape = CircleShape) { Text("Resume") }
-                }
-            }
-
-            // Rename row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = nickname,
-                    onValueChange = { nickname = it },
-                    label = { Text("Custom nickname") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                FilledTonalButton(
-                    onClick = { onRename(nickname) },
-                    shape = RoundedCornerShape(16.dp)
-                ) { Text("Save") }
-            }
-
-            // Utility action row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onWake,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
+                OutlinedButton(onClick = onWake, shape = CircleShape) {
                     Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Wake")
+                    Spacer(Modifier.width(4.dp)); Text("Wake")
                 }
-                OutlinedButton(
-                    onClick = onPortScan,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Ports")
+            }
+
+            // Local Inventory & Identity (persisted in SQLite)
+            ExpressiveCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, cornerRadius = 22.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Local Inventory & Identity", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text("Custom Label") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = manualMac, onValueChange = { manualMac = it }, label = { Text("MAC Address (for WoL / router)") }, placeholder = { Text("AA:BB:CC:DD:EE:FF") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = staticIp, onValueChange = { staticIp = it }, label = { Text("Static DHCP Note") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = vlan, onValueChange = { vlan = it }, label = { Text("VLAN") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.width(96.dp))
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DeviceCategory.entries.forEach { c ->
+                            FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) }, shape = CircleShape)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Mark as Trusted Device", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = trusted, onCheckedChange = { trusted = it })
+                    }
+                    Button(
+                        onClick = { onSaveMeta(nickname, notes, trusted, category, staticIp, vlan, manualMac) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Save to Local SQLite") }
+                }
+            }
+
+            // Router-Assisted Policy & Speed Limits
+            ExpressiveCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, cornerRadius = 22.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text("Gateway Access & Bandwidth Policy", style = MaterialTheme.typography.titleSmall)
+                }
+                if (!routerLinked) {
+                    Text(
+                        "Connect OpenWrt or a Custom REST API in Config to enforce speed limits, pause timers, or MAC blocks directly. Consumer routers & stock Android restrict client-side enforcement.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Download Cap", style = MaterialTheme.typography.bodySmall)
+                        Text(if (downUnlimited) "Unlimited" else "${downSlider.roundToInt()} Mbps", color = waveColors.chartDownload)
+                    }
+                    Slider(value = downSlider, onValueChange = {
+                        downUnlimited = false; downSlider = it
+                        val b = (it / 10f).roundToInt(); if (b != lastDetent) { lastDetent = b; haptics.sliderDetent() }
+                    }, valueRange = 1f..200f)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Upload Cap", style = MaterialTheme.typography.bodySmall)
+                        Text(if (upUnlimited) "Unlimited" else "${upSlider.roundToInt()} Mbps", color = waveColors.chartUpload)
+                    }
+                    Slider(value = upSlider, onValueChange = { upUnlimited = false; upSlider = it }, valueRange = 1f..100f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        Icon(Icons.Rounded.PauseCircle, null, tint = waveColors.warn, modifier = Modifier.size(18.dp).align(Alignment.CenterVertically))
+                        listOf(15 to "15m", 30 to "30m", 60 to "1h").forEach { (m, l) ->
+                            FilledTonalButton(onClick = { onPause(m) }, shape = CircleShape) { Text("Pause $l") }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { onSaveLimits(if (downUnlimited) null else downSlider.roundToInt(), if (upUnlimited) null else upSlider.roundToInt()) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Push Limits to Router") }
                 }
             }
 
             if (!device.isCurrentDevice) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = onToggleBlocked,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (device.isBlocked) waveColors.good else waveColors.bad
-                        ),
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Icon(Icons.Rounded.Block, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (device.isBlocked) "Unblock" else "Block Access")
+                    if (routerLinked) {
+                        Button(
+                            onClick = onToggleBlocked,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = if (device.isBlocked) waveColors.good else waveColors.bad),
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Icon(Icons.Rounded.Block, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (device.isBlocked) "Unblock" else "Block MAC")
+                        }
                     }
-                    OutlinedButton(
-                        onClick = onRemove,
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
+                    OutlinedButton(onClick = onRemove, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.DeleteOutline, null, tint = waveColors.bad)
                         Spacer(Modifier.width(4.dp))
                         Text("Remove", color = waveColors.bad)
@@ -753,10 +586,7 @@ private fun DeviceControlSheet(
 }
 
 @Composable
-private fun AddDeviceDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, mac: String, category: DeviceCategory, isGuest: Boolean) -> Unit
-) {
+private fun AddDeviceDialog(onDismiss: () -> Unit, onConfirm: (String, String, DeviceCategory, Boolean) -> Unit) {
     var name by remember { mutableStateOf("") }
     var mac by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DeviceCategory.PHONE) }
@@ -764,56 +594,24 @@ private fun AddDeviceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add / Allow Device") },
+        title = { Text("Add Device to Inventory") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Device name") },
-                    placeholder = { Text("e.g. Office Tablet") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp)
-                )
-                OutlinedTextField(
-                    value = mac,
-                    onValueChange = { mac = it },
-                    label = { Text("MAC address") },
-                    placeholder = { Text("AA:BB:CC:DD:EE:FF") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp)
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Device name") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                OutlinedTextField(value = mac, onValueChange = { mac = it }, label = { Text("MAC address") }, placeholder = { Text("AA:BB:CC:DD:EE:FF") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DeviceCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat.label) },
-                            shape = CircleShape
-                        )
+                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat.label) }, shape = CircleShape)
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Assign to Guest tier", style = MaterialTheme.typography.bodyMedium)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Guest device", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = isGuest, onCheckedChange = { isGuest = it })
                 }
             }
         },
-        confirmButton = {
-            Button(onClick = { onConfirm(name, mac, category, isGuest) }) {
-                Text("Add Device")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+        confirmButton = { Button(onClick = { onConfirm(name, mac, category, isGuest) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 

@@ -65,6 +65,12 @@ enum class HealthGrade(val label: String) {
     POOR("Poor")
 }
 
+enum class SecuritySeverity(val label: String) {
+    HIGH("HIGH"),
+    MEDIUM("MED"),
+    LOW("INFO")
+}
+
 data class WifiReadiness(
     val hasFineLocation: Boolean = false,
     val hasNearbyWifi: Boolean = false,
@@ -76,12 +82,41 @@ data class WifiReadiness(
         get() = hasFineLocation && isLocationEnabled
 }
 
+data class ScanThrottleStatus(
+    val scansInWindow: Int = 0,
+    val maxActiveScans: Int = 4,
+    val windowSeconds: Int = 120,
+    val nextSlotInSeconds: Int = 0
+) {
+    val isLikelyThrottled: Boolean
+        get() = scansInWindow >= maxActiveScans && nextSlotInSeconds > 0
+}
+
+/**
+ * Decoded 802.11 Information Elements (IEs) extracted from ScanResult.informationElements (API 30+).
+ */
+@Serializable
+data class DecodedIeInfo(
+    val ieIds: List<Int> = emptyList(),
+    val cipherSuites: List<String> = emptyList(),
+    val akmSuites: List<String> = emptyList(),
+    val hasTkip: Boolean = false,
+    val hasWps: Boolean = false,
+    val pmfCapable: Boolean = false,
+    val pmfRequired: Boolean = false,
+    val supports80211k: Boolean = false, // RM Enabled Capabilities (IE 70)
+    val supports80211v: Boolean = false, // Extended Capabilities BSS Transition (IE 127)
+    val supports80211r: Boolean = false, // Mobility Domain (IE 54)
+    val stationCount: Int? = null,       // BSS Load (IE 11)
+    val channelUtilizationPct: Int? = null // BSS Load (IE 11, 0..100%)
+)
+
 data class ConnectedWifiInfo(
     val ssid: String,
     val bssid: String,
     val ssidRedacted: Boolean = false,
     val rssiDbm: Int,
-    val signalBars: Int = 0, // 0..4
+    val signalBars: Int = 0,
     val linkSpeedMbps: Int,
     val txSpeedMbps: Int,
     val rxSpeedMbps: Int,
@@ -117,6 +152,9 @@ data class NearbyNetwork(
     val band: WifiBand,
     val channelWidthMhz: Int,
     val security: String,
+    val wifiStandard: String = "Unknown",
+    val vendor: String = "",
+    val ieInfo: DecodedIeInfo = DecodedIeInfo(),
     val isCurrent: Boolean = false,
     val isLive: Boolean = true
 )
@@ -127,7 +165,76 @@ data class ChannelScore(
     val congestionPercent: Int,
     val ratingStars: Int,
     val overlappingNetworks: Int,
+    val coChannelCount: Int = 0,
+    val adjacentChannelCount: Int = 0,
+    val reportedUtilizationPct: Int? = null,
     val isRecommended: Boolean = false
+)
+
+data class SecurityFinding(
+    val id: String,
+    val title: String,
+    val detail: String,
+    val severity: SecuritySeverity,
+    val target: String
+)
+
+@Serializable
+data class RoamingEvent(
+    val id: Long = 0,
+    val timestampMs: Long,
+    val ssid: String,
+    val fromBssid: String,
+    val toBssid: String,
+    val fromRssi: Int,
+    val toRssi: Int,
+    val fromChannel: Int,
+    val toChannel: Int
+)
+
+@Serializable
+data class WifiSnapshotRow(
+    val id: Long = 0,
+    val timestampMs: Long,
+    val ssid: String,
+    val bssid: String,
+    val rssiDbm: Int,
+    val channel: Int,
+    val band: String,
+    val widthMhz: Int,
+    val standard: String,
+    val security: String,
+    val linkSpeedMbps: Int
+)
+
+@Serializable
+data class HeatmapPoint(
+    val id: Long = 0,
+    val floorPlanName: String,
+    val xFrac: Float, // 0..1
+    val yFrac: Float, // 0..1
+    val ssid: String,
+    val bssid: String,
+    val rssiDbm: Int,
+    val channel: Int,
+    val band: String,
+    val timestampMs: Long
+)
+
+@Serializable
+data class ConfigAuditEntry(
+    val id: Long = 0,
+    val timestampMs: Long,
+    val adapterName: String,
+    val summary: String,
+    val diffText: String,
+    val previousConfigJson: String
+)
+
+data class ConfigDiffItem(
+    val field: String,
+    val before: String,
+    val after: String
 )
 
 data class HealthFactor(
@@ -152,14 +259,22 @@ data class NetworkDevice(
     val ip: String,
     val name: String,
     val customNickname: String? = null,
+    val notes: String = "",
+    val osFingerprint: String = "",
+    val openPorts: List<Int> = emptyList(),
     val vendor: String,
     val category: DeviceCategory,
     val isOnline: Boolean = true,
     val isBlocked: Boolean = false,
     val isGuest: Boolean = false,
+    val isTrusted: Boolean = false,
     val isCurrentDevice: Boolean = false,
     val isDiscoveredLive: Boolean = true,
     val discoveredVia: String = "LAN",
+    val staticIpNote: String = "",
+    val vlanNote: String = "",
+    val firstSeenMs: Long = 0L,
+    val lastSeenMs: Long = 0L,
     val signalDbm: Int? = null,
     val band: WifiBand? = null,
     val downloadMbpsNow: Float = 0f,
@@ -187,6 +302,7 @@ data class RouterWifiConfig(
     val bandSteering: Boolean = false,
     val channel24: Int = 11,
     val channel5: Int = 36,
+    val channel6: Int = 37,
     val channelWidth5Mhz: Int = 80,
     val hiddenSsid: Boolean = false,
     val dnsPrimary: String = "1.1.1.1",
@@ -248,6 +364,24 @@ data class SpeedTestLiveState(
     val samples: List<Float> = emptyList()
 )
 
+data class LocalThroughputState(
+    val running: Boolean = false,
+    val targetHost: String = "",
+    val targetPort: Int = 5201,
+    val mode: String = "TCP Sink", // "TCP Sink" or "Gateway HTTP"
+    val mbps: Float = 0f,
+    val bytesTransferred: Long = 0L,
+    val status: String = "Idle",
+    val error: String? = null
+)
+
+data class TracerouteHop(
+    val hop: Int,
+    val ip: String,
+    val rttMs: Float?,
+    val timedOut: Boolean = false
+)
+
 @Serializable
 data class OutageEvent(
     val id: String,
@@ -288,6 +422,17 @@ data class SavedWifiProfile(
 )
 
 @Serializable
+data class EncryptedExportPayload(
+    val exportedAtMs: Long,
+    val schemaVersion: Int = 1,
+    val snapshots: List<WifiSnapshotRow> = emptyList(),
+    val roamingEvents: List<RoamingEvent> = emptyList(),
+    val heatmapPoints: List<HeatmapPoint> = emptyList(),
+    val devices: List<NetworkDevice> = emptyList(),
+    val configAudit: List<ConfigAuditEntry> = emptyList()
+)
+
+@Serializable
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
@@ -297,32 +442,47 @@ data class AppPreferences(
     val speedHistory: List<SpeedTestResult> = emptyList(),
     val outageLog: List<OutageEvent> = emptyList(),
     val schedules: List<ParentalSchedule> = emptyList(),
-    val savedWifiProfiles: List<SavedWifiProfile> = emptyList()
+    val savedWifiProfiles: List<SavedWifiProfile> = emptyList(),
+    val activeFloorPlan: String = "Home Floor 1",
+    val cloudSpeedTestOptIn: Boolean = false
 )
 
 data class WavePulseUiState(
     val activeTab: AppTab = AppTab.PULSE,
     val preferences: AppPreferences = AppPreferences(),
     val readiness: WifiReadiness = WifiReadiness(),
+    val scanThrottle: ScanThrottleStatus = ScanThrottleStatus(),
     val dataSourceBadge: DataSourceBadge = DataSourceBadge.OFFLINE,
     val wifiInfo: ConnectedWifiInfo? = null,
     val healthReport: HealthReport? = null,
     val healthHistory: List<Int> = emptyList(),
     val rssiHistory: List<Int> = emptyList(),
+    val apRssiSeries: Map<String, List<Int>> = emptyMap(),
     val nearbyNetworks: List<NearbyNetwork> = emptyList(),
+    val securityFindings: List<SecurityFinding> = emptyList(),
+    val roamingEvents: List<RoamingEvent> = emptyList(),
+    val snapshots: List<WifiSnapshotRow> = emptyList(),
+    val heatmapPoints: List<HeatmapPoint> = emptyList(),
+    val configAudit: List<ConfigAuditEntry> = emptyList(),
     val scanNotice: String? = null,
     val channelScores24: List<ChannelScore> = emptyList(),
     val channelScores5: List<ChannelScore> = emptyList(),
+    val channelScores6: List<ChannelScore> = emptyList(),
     val devices: List<NetworkDevice> = emptyList(),
     val routerConfig: RouterWifiConfig = RouterWifiConfig(),
     val routerStatusMessage: String? = null,
     val routerConnected: Boolean = false,
     val isScanning: Boolean = false,
     val scanProgressLabel: String = "",
+    val localThroughput: LocalThroughputState = LocalThroughputState(),
     val speedTest: SpeedTestLiveState = SpeedTestLiveState(),
-    val pingTarget: String = "1.1.1.1",
+    val pingTarget: String = "",
     val pingRunning: Boolean = false,
     val pingSamples: List<PingSample> = emptyList(),
+    val tracerouteTarget: String = "",
+    val tracerouteRunning: Boolean = false,
+    val tracerouteHops: List<TracerouteHop> = emptyList(),
+    val tracerouteNote: String? = null,
     val portScanTarget: String = "",
     val portScanRunning: Boolean = false,
     val portScanResults: List<PortScanResult> = emptyList(),

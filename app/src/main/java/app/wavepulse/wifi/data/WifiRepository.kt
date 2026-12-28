@@ -17,6 +17,7 @@ class RouterAdapterFactory {
 class WifiRepository(context: Context) {
     val appContext: Context = context.applicationContext
     val prefs = PreferencesStore(appContext)
+    val db = WavePulseDatabase(appContext)
     val wifiMonitor = AndroidWifiMonitor(appContext)
     val lanScanner = LanScanner()
     private val adapterFactory = RouterAdapterFactory()

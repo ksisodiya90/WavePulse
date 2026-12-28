@@ -13,4 +13,6 @@ captures/
 *.aab
 *.keystore
 *.jks
+*.env
+.kotlin/
 .DS_Store

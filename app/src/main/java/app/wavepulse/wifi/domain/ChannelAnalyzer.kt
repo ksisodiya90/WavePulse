@@ -8,36 +8,49 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Pure domain analyzer for 2.4 GHz overlapping channels and 5 GHz spectrum.
+ * Multi-band spectrum analyzer for 2.4 GHz, 5 GHz, and 6 GHz (PSC) channels.
+ * Distinguishes co-channel interference (CCI) from adjacent-channel overlap (ACI)
+ * and integrates real BSS Load (IE 11) channel utilization when broadcast by APs.
  */
 object ChannelAnalyzer {
 
     val nonOverlapping24 = listOf(1, 6, 11)
     val standard5Channels = listOf(36, 40, 44, 48, 149, 153, 157, 161, 165)
+    val psc6Channels = listOf(5, 21, 37, 53, 69, 85, 101, 117, 133, 149, 165, 181, 197, 213)
 
     fun analyze24Ghz(networks: List<NearbyNetwork>): List<ChannelScore> {
         val peers = networks.filter { it.band == WifiBand.BAND_2_4 && !it.isCurrent }
         val rawScores = (1..13).map { ch ->
             var interference = 0.0
-            var overlapCount = 0
+            var cci = 0
+            var aci = 0
+            val bssUtils = mutableListOf<Int>()
             peers.forEach { ap ->
                 val distance = abs(ap.channel - ch)
                 val halfWidth = if (ap.channelWidthMhz >= 40) 6 else 4
+                if (distance == 0) {
+                    cci++
+                    ap.ieInfo.channelUtilizationPct?.let { bssUtils.add(it) }
+                }
                 if (distance <= halfWidth) {
+                    if (distance > 0) aci++
                     val weight = 1.0 - (distance.toDouble() / (halfWidth + 1))
                     val signalPower = ((ap.rssiDbm + 100).coerceIn(5, 65)) / 65.0
                     interference += weight * signalPower * 42.0
-                    overlapCount++
                 }
             }
-            val congestion = interference.roundToInt().coerceIn(4, 100)
-            val stars = starsFromCongestion(congestion)
+            val reportedUtil = if (bssUtils.isNotEmpty()) bssUtils.average().roundToInt() else null
+            val baseCongestion = interference.roundToInt().coerceIn(4, 100)
+            val congestion = if (reportedUtil != null) max(baseCongestion, reportedUtil) else baseCongestion
             ChannelScore(
                 channel = ch,
                 band = WifiBand.BAND_2_4,
                 congestionPercent = congestion,
-                ratingStars = stars,
-                overlappingNetworks = overlapCount
+                ratingStars = starsFromCongestion(congestion),
+                overlappingNetworks = cci + aci,
+                coChannelCount = cci,
+                adjacentChannelCount = aci,
+                reportedUtilizationPct = reportedUtil
             )
         }
         val bestNonOverlap = rawScores
@@ -47,33 +60,55 @@ object ChannelAnalyzer {
         return rawScores.map { it.copy(isRecommended = it.channel == bestNonOverlap) }
     }
 
-    fun analyze5Ghz(networks: List<NearbyNetwork>): List<ChannelScore> {
-        val peers = networks.filter { it.band == WifiBand.BAND_5 && !it.isCurrent }
-        val rawScores = standard5Channels.map { ch ->
+    fun analyze5Ghz(networks: List<NearbyNetwork>): List<ChannelScore> =
+        analyzeWideBand(networks, WifiBand.BAND_5, standard5Channels)
+
+    fun analyze6Ghz(networks: List<NearbyNetwork>): List<ChannelScore> =
+        analyzeWideBand(networks, WifiBand.BAND_6, psc6Channels)
+
+    private fun analyzeWideBand(
+        networks: List<NearbyNetwork>,
+        band: WifiBand,
+        channels: List<Int>
+    ): List<ChannelScore> {
+        val peers = networks.filter { it.band == band && !it.isCurrent }
+        val rawScores = channels.map { ch ->
             var interference = 0.0
-            var overlapCount = 0
+            var cci = 0
+            var aci = 0
+            val bssUtils = mutableListOf<Int>()
             peers.forEach { ap ->
                 val distance = abs(ap.channel - ch)
                 val spread = when {
+                    ap.channelWidthMhz >= 320 -> 56
                     ap.channelWidthMhz >= 160 -> 28
                     ap.channelWidthMhz >= 80 -> 12
                     ap.channelWidthMhz >= 40 -> 6
                     else -> 2
                 }
+                if (distance == 0) {
+                    cci++
+                    ap.ieInfo.channelUtilizationPct?.let { bssUtils.add(it) }
+                }
                 if (distance <= spread) {
+                    if (distance > 0) aci++
                     val weight = max(0.25, 1.0 - distance.toDouble() / (spread + 4))
                     val signalPower = ((ap.rssiDbm + 100).coerceIn(5, 65)) / 65.0
                     interference += weight * signalPower * 38.0
-                    overlapCount++
                 }
             }
-            val congestion = interference.roundToInt().coerceIn(3, 100)
+            val reportedUtil = if (bssUtils.isNotEmpty()) bssUtils.average().roundToInt() else null
+            val baseCongestion = interference.roundToInt().coerceIn(3, 100)
+            val congestion = if (reportedUtil != null) max(baseCongestion, reportedUtil) else baseCongestion
             ChannelScore(
                 channel = ch,
-                band = WifiBand.BAND_5,
+                band = band,
                 congestionPercent = congestion,
                 ratingStars = starsFromCongestion(congestion),
-                overlappingNetworks = overlapCount
+                overlappingNetworks = cci + aci,
+                coChannelCount = cci,
+                adjacentChannelCount = aci,
+                reportedUtilizationPct = reportedUtil
             )
         }
         val best = rawScores.minByOrNull { it.congestionPercent }?.channel

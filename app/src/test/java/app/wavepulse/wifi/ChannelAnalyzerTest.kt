@@ -32,4 +32,16 @@ class ChannelAnalyzerTest {
         assertEquals(WifiBand.BAND_5, ChannelAnalyzer.frequencyToBand(5200))
         assertEquals(WifiBand.BAND_6, ChannelAnalyzer.frequencyToBand(6115))
     }
+
+    @Test
+    fun analyzes6GhzAndSeparatesCciFromAci() {
+        val nets = listOf(
+            NearbyNetwork("Mesh6A", "11:22:33:44:55:01", -55, 6135, 37, WifiBand.BAND_6, 160, "WPA3-SAE"),
+            NearbyNetwork("Mesh6B", "11:22:33:44:55:02", -65, 6135, 37, WifiBand.BAND_6, 80, "WPA3-SAE")
+        )
+        val scores = ChannelAnalyzer.analyze6Ghz(nets)
+        val ch37 = scores.first { it.channel == 37 }
+        assertEquals(2, ch37.coChannelCount)
+        assertTrue(scores.any { it.isRecommended && it.channel != 37 })
+    }
 }

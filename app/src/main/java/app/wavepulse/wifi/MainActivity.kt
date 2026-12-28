@@ -36,9 +36,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -56,36 +58,63 @@ import app.wavepulse.wifi.ui.screens.DevicesScreen
 import app.wavepulse.wifi.ui.screens.PulseDashboardScreen
 import app.wavepulse.wifi.ui.screens.ToolsScreen
 import app.wavepulse.wifi.ui.theme.WavePulseTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            WavePulseRoot()
-        }
+        setContent { WavePulseRoot() }
     }
 }
 
-private data class QrSheetData(
-    val ssid: String,
-    val password: String,
-    val security: String,
-    val hidden: Boolean = false
-)
+private data class QrSheetData(val ssid: String, val password: String, val security: String, val hidden: Boolean = false)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by vm.uiState.collectAsStateWithLifecycle()
     val haptics = rememberWaveHaptics(state.preferences.hapticIntensity)
     val snackbarHostState = remember { SnackbarHostState() }
     var qrSheet by remember { mutableStateOf<QrSheetData?>(null) }
+    var pendingBackupPass by remember { mutableStateOf("") }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        vm.onPermissionsChanged()
+    ) { vm.onPermissionsChanged() }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val pass = pendingBackupPass
+        pendingBackupPass = ""
+        if (uri != null && pass.length >= 6) {
+            scope.launch {
+                val res = vm.buildEncryptedBackupString(pass)
+                res.onSuccess { text ->
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    }.onSuccess { vm.showExternalMessage("Encrypted backup exported") }
+                        .onFailure { vm.showExternalMessage("Export write failed: ${it.message}") }
+                }.onFailure { vm.showExternalMessage("Export failed: ${it.message}") }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val pass = pendingBackupPass
+        pendingBackupPass = ""
+        if (uri != null && pass.length >= 6) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()?.let { encoded ->
+                vm.restoreEncryptedBackup(encoded, pass)
+            } ?: vm.showExternalMessage("Could not read backup file")
+        }
     }
 
     val requestWifiPermissions: () -> Unit = {
@@ -105,17 +134,13 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
         vm.clearToast()
     }
 
-    WavePulseTheme(
-        themeMode = state.preferences.themeMode,
-        dynamicColor = state.preferences.dynamicColor
-    ) {
+    WavePulseTheme(themeMode = state.preferences.themeMode, dynamicColor = state.preferences.dynamicColor) {
         CompositionLocalProvider(LocalWaveHaptics provides haptics) {
             val pulseListState = rememberLazyListState()
             val devicesListState = rememberLazyListState()
             val analyzeListState = rememberLazyListState()
             val toolsListState = rememberLazyListState()
             val configListState = rememberLazyListState()
-
             val activeListState = when (state.activeTab) {
                 AppTab.PULSE -> pulseListState
                 AppTab.DEVICES -> devicesListState
@@ -123,35 +148,18 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 AppTab.TOOLS -> toolsListState
                 AppTab.CONFIG -> configListState
             }
-
             val isScrolled by remember(activeListState) {
-                derivedStateOf {
-                    activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 16
-                }
+                derivedStateOf { activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 16 }
             }
-
             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = statusTop + 82.dp,
-                bottom = navBottom + 104.dp
-            )
-
+            val contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 82.dp, bottom = navBottom + 104.dp)
             val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-            ) {
+            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 AnimatedContent(
                     targetState = state.activeTab,
-                    transitionSpec = {
-                        fadeIn(animationSpec = tabEffectsSpec) togetherWith
-                            fadeOut(animationSpec = tabEffectsSpec)
-                    },
+                    transitionSpec = { fadeIn(tabEffectsSpec) togetherWith fadeOut(tabEffectsSpec) },
                     label = "tabTransition"
                 ) { tab ->
                     when (tab) {
@@ -160,10 +168,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             listState = pulseListState,
                             contentPadding = contentPadding,
                             onRequestPermissions = requestWifiPermissions,
-                            onRunSpeedTestAndOpen = {
-                                vm.selectTab(AppTab.TOOLS)
-                                vm.runSpeedTest()
-                            },
+                            onRunSpeedTestAndOpen = { vm.selectTab(AppTab.TOOLS) },
                             onOpenQr = {
                                 val cfg = state.routerConfig
                                 qrSheet = QrSheetData(cfg.ssid, cfg.password, cfg.security, cfg.hiddenSsid)
@@ -181,23 +186,25 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onToggleBlocked = vm::toggleDeviceBlocked,
                             onSetBandwidthLimit = vm::setBandwidthLimit,
                             onPauseDevice = vm::pauseDevice,
-                            onRenameDevice = vm::renameDevice,
+                            onUpdateMeta = vm::updateDeviceMeta,
                             onWakeDevice = vm::wakeDevice,
-                            onPortScanDevice = { ip ->
-                                vm.selectTab(AppTab.TOOLS)
-                                vm.runPortScan(ip)
-                            }
+                            onPortScanDevice = { ip -> vm.selectTab(AppTab.TOOLS); vm.runPortScan(ip) }
                         )
                         AppTab.ANALYZE -> ChannelAnalyzerScreen(
                             state = state,
                             listState = analyzeListState,
                             contentPadding = contentPadding,
-                            onApplyRecommendedChannel = vm::applyRecommendedChannel
+                            onApplyRecommendedChannel = vm::applyRecommendedChannel,
+                            onRecordHeatmapPoint = vm::recordHeatmapPoint,
+                            onChangeFloorPlan = vm::setActiveFloorPlan,
+                            onClearHeatmap = vm::clearActiveHeatmap
                         )
                         AppTab.TOOLS -> ToolsScreen(
                             state = state,
                             listState = toolsListState,
                             contentPadding = contentPadding,
+                            onRunLocalThroughput = vm::runLocalThroughput,
+                            onRunTraceroute = vm::runTraceroute,
                             onRunSpeedTest = vm::runSpeedTest,
                             onPingTargetChange = vm::setPingTarget,
                             onTogglePing = vm::togglePingMonitor,
@@ -206,20 +213,27 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onRunPortScan = { vm.runPortScan() },
                             onDnsQueryChange = vm::setDnsQuery,
                             onRunDnsLookup = vm::runDnsLookup,
-                            onShareProfileQr = { profile ->
-                                qrSheet = QrSheetData(profile.ssid, profile.password, profile.security, profile.hidden)
-                            }
+                            onShareProfileQr = { p -> qrSheet = QrSheetData(p.ssid, p.password, p.security, p.hidden) }
                         )
                         AppTab.CONFIG -> ConfigScreen(
                             state = state,
                             listState = configListState,
                             contentPadding = contentPadding,
                             onApplyWifiConfig = vm::applyRouterConfig,
+                            onRollbackConfig = vm::rollbackConfig,
+                            onSuggestWifiProfile = vm::suggestWifiProfile,
                             onRebootRouter = vm::rebootRouter,
                             onSaveRouterProfile = vm::saveRouterProfile,
-                            onShareGuestQr = { ssid, pass ->
-                                qrSheet = QrSheetData(ssid, pass, "WPA2")
+                            onShareGuestQr = { s, p -> qrSheet = QrSheetData(s, p, "WPA2") },
+                            onExportEncryptedBackup = { pass ->
+                                pendingBackupPass = pass
+                                exportLauncher.launch("wavepulse-backup.wpb")
                             },
+                            onImportEncryptedBackup = { pass ->
+                                pendingBackupPass = pass
+                                importLauncher.launch(arrayOf("*/*"))
+                            },
+                            onClearLocalHistory = vm::clearLocalHistory,
                             onToggleSchedule = vm::toggleSchedule,
                             onAddSchedule = vm::addSchedule,
                             onDeleteSchedule = vm::deleteSchedule,
@@ -230,7 +244,6 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     }
                 }
 
-                // Floating Top Bar
                 FloatingTopBar(
                     ssid = state.wifiInfo?.ssid ?: "WavePulse",
                     subtitle = state.wifiInfo?.let {
@@ -255,12 +268,9 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
 
-                // Floating Snackbar perched cleanly above Floating Nav Bar
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = navBottom + 88.dp, start = 20.dp, end = 20.dp)
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + 88.dp, start = 20.dp, end = 20.dp)
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
@@ -270,7 +280,6 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     )
                 }
 
-                // Floating Navigation Bar
                 FloatingNavBar(
                     activeTab = state.activeTab,
                     deviceCount = state.devices.count { !it.isBlocked },
@@ -285,10 +294,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                         security = qr.security,
                         hidden = qr.hidden,
                         onDismiss = { qrSheet = null },
-                        onCopied = { msg ->
-                            qrSheet = null
-                            vm.showExternalMessage(msg)
-                        }
+                        onCopied = { msg -> qrSheet = null; vm.showExternalMessage(msg) }
                     )
                 }
             }
