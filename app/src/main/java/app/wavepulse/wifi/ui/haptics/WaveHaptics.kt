@@ -70,7 +70,7 @@ class WaveHaptics(
             HapticIntensity.OFF -> Unit
             HapticIntensity.SUBTLE -> viewTick()
             HapticIntensity.EXPRESSIVE -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMotor) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasMotor) {
                     runCatching {
                         val comp = VibrationEffect.startComposition()
                             .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.55f)
@@ -152,7 +152,7 @@ class WaveHaptics(
             HapticIntensity.OFF -> Unit
             HapticIntensity.SUBTLE -> viewTick()
             HapticIntensity.EXPRESSIVE -> {
-                if (hasMotor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (hasMotor) {
                     runCatching {
                         val timings = longArrayOf(0, 18, 45, 28, 40, 42)
                         val amps = intArrayOf(0, 90, 0, 145, 0, 220)

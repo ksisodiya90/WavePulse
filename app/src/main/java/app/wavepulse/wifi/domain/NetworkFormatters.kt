@@ -76,4 +76,36 @@ object NetworkFormatters {
 
     fun formatDataMb(mb: Int): String =
         if (mb >= 1024) "${"%.1f".format(mb / 1024f)} GB" else "$mb MB"
+
+    /** Allow only plain hostnames/IPs (with optional :port) — no schemes, paths, queries, or userinfo. */
+    fun isSafeRouterHost(host: String): Boolean {
+        val h = host.trim()
+        if (h.isEmpty() || h.length > 253) return false
+        return Regex("^[A-Za-z0-9.-]+(:[0-9]{1,5})?$").matches(h) &&
+            !h.contains("..") && !h.startsWith(".") && !h.startsWith("-")
+    }
+
+    /** Allow only http:// or https:// URLs without embedded credentials (userinfo). */
+    fun isSafeHttpUrl(url: String): Boolean {
+        val u = url.trim()
+        if (!(u.startsWith("https://", true) || u.startsWith("http://", true))) return false
+        return runCatching {
+            val parsed = java.net.URI(u)
+            !parsed.host.isNullOrBlank() && parsed.userInfo == null
+        }.getOrDefault(false)
+    }
+
+    fun isPrivateLanHost(hostOrUrl: String): Boolean {
+        val host = runCatching {
+            if (hostOrUrl.contains("://")) java.net.URI(hostOrUrl.trim()).host.orEmpty()
+            else hostOrUrl.trim().substringBefore(":")
+        }.getOrDefault("").lowercase()
+        return host == "localhost" ||
+            host == "127.0.0.1" ||
+            host.endsWith(".local") ||
+            host.endsWith(".lan") ||
+            host.startsWith("192.168.") ||
+            host.startsWith("10.") ||
+            Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\.").containsMatchIn(host)
+    }
 }

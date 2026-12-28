@@ -1,5 +1,6 @@
 package app.wavepulse.wifi.data
 
+import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.model.DeviceCategory
 import app.wavepulse.wifi.model.NetworkDevice
 import app.wavepulse.wifi.model.RouterProfile
@@ -12,6 +13,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -347,18 +350,35 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
         params: JsonObject,
         token: String = sessionToken ?: "00000000000000000000000000000000"
     ): AdapterResult<JsonArray> = withContext(Dispatchers.IO) {
+        val host = profile.host.trim()
+        if (!NetworkFormatters.isSafeRouterHost(host)) {
+            return@withContext AdapterResult.Failure("Invalid router host format")
+        }
+        var conn: HttpURLConnection? = null
         runCatching {
-            val endpoint = URL("http://${profile.host.trim()}/ubus")
-            val conn = (endpoint.openConnection() as HttpURLConnection).apply {
+            val scheme = if (NetworkFormatters.isPrivateLanHost(host)) "http" else "https"
+            val endpoint = URL("$scheme://$host/ubus")
+            conn = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 3500
                 readTimeout = 4500
+                instanceFollowRedirects = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
             }
-            val payload = """{"jsonrpc":"2.0","id":1,"method":"call","params":["$token","$objectName","$method",$params]}"""
-            OutputStreamWriter(conn.outputStream).use { it.write(payload) }
-            val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val payload = buildJsonObject {
+                put("jsonrpc", "2.0")
+                put("id", 1)
+                put("method", "call")
+                put("params", buildJsonArray {
+                    add(token)
+                    add(objectName)
+                    add(method)
+                    add(params)
+                })
+            }.toString()
+            OutputStreamWriter(conn!!.outputStream, Charsets.UTF_8).use { it.write(payload) }
+            val body = readBounded(conn!!.inputStream)
             val root = json.parseToJsonElement(body).jsonObject
             val result = root["result"]?.jsonArray
                 ?: return@runCatching AdapterResult.Failure("Unexpected ubus response")
@@ -369,7 +389,9 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
                 AdapterResult.Success(result)
             }
         }.getOrElse { ex ->
-            AdapterResult.Failure("OpenWrt unreachable: ${ex.message ?: "connection failed"}")
+            AdapterResult.Failure("OpenWrt unreachable: ${ex.message?.take(100) ?: "connection failed"}")
+        }.also {
+            conn?.disconnect()
         }
     }
 
@@ -427,8 +449,12 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
     }
 
     override suspend fun setDeviceBlocked(mac: String, blocked: Boolean): AdapterResult<Unit> {
+        val cleanMac = mac.trim().uppercase().replace("-", ":")
+        if (!NetworkFormatters.isValidMac(cleanMac)) {
+            return AdapterResult.Failure("Invalid MAC address")
+        }
         if (ensureSession() is AdapterResult.Failure) return AdapterResult.Failure("OpenWrt login required")
-        val ruleName = "wavepulse_block_${mac.replace(":", "").lowercase()}"
+        val ruleName = "wavepulse_block_${cleanMac.replace(":", "").lowercase()}"
         val params = if (blocked) {
             buildJsonObject {
                 put("config", "firewall")
@@ -438,7 +464,7 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
                     put("name", ruleName)
                     put("src", "lan")
                     put("dest", "wan")
-                    put("src_mac", mac.uppercase())
+                    put("src_mac", cleanMac)
                     put("target", "REJECT")
                 })
             }
@@ -461,13 +487,17 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
         category: DeviceCategory,
         isGuest: Boolean
     ): AdapterResult<NetworkDevice> {
+        val cleanMac = mac.trim().uppercase().replace("-", ":")
+        if (!NetworkFormatters.isValidMac(cleanMac)) {
+            return AdapterResult.Failure("Invalid MAC address")
+        }
         return AdapterResult.Success(
             NetworkDevice(
-                id = "owrt-$mac",
-                mac = mac.uppercase(),
+                id = "owrt-$cleanMac",
+                mac = cleanMac,
                 ip = "DHCP pending",
-                name = name,
-                vendor = OuiVendorLookup.lookup(mac),
+                name = name.trim(),
+                vendor = OuiVendorLookup.lookup(cleanMac),
                 category = category,
                 isGuest = isGuest
             ),
@@ -517,6 +547,19 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
     }
 }
 
+private fun readBounded(stream: java.io.InputStream, maxBytes: Int = 512 * 1024): String {
+    val buffer = ByteArray(4096)
+    val out = java.io.ByteArrayOutputStream()
+    stream.use { input ->
+        while (out.size() < maxBytes) {
+            val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - out.size()))
+            if (read <= 0) break
+            out.write(buffer, 0, read)
+        }
+    }
+    return out.toString(Charsets.UTF_8.name())
+}
+
 /**
  * Pluggable generic REST API adapter for custom bridges (UniFi proxy, ASUS Merlin, Home Assistant, Python/Node LAN agent).
  */
@@ -528,12 +571,20 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
 
     private suspend fun request(method: String, path: String, body: String? = null): AdapterResult<String> =
         withContext(Dispatchers.IO) {
+            val base = profile.customBaseUrl.trim().trimEnd('/')
+            if (!NetworkFormatters.isSafeHttpUrl(base)) {
+                return@withContext AdapterResult.Failure("Invalid REST base URL (use http:// or https:// without credentials)")
+            }
+            if (base.startsWith("http://", true) && !NetworkFormatters.isPrivateLanHost(base)) {
+                return@withContext AdapterResult.Failure("Refusing unencrypted HTTP outside private LAN — use https://")
+            }
+            var conn: HttpURLConnection? = null
             runCatching {
-                val base = profile.customBaseUrl.trimEnd('/')
-                val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
+                conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
                     requestMethod = method
                     connectTimeout = 3500
                     readTimeout = 4500
+                    instanceFollowRedirects = false
                     setRequestProperty("Accept", "application/json")
                     if (profile.apiToken.isNotBlank()) {
                         setRequestProperty("Authorization", "Bearer ${profile.apiToken}")
@@ -544,18 +595,20 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
                     }
                 }
                 if (body != null) {
-                    OutputStreamWriter(conn.outputStream).use { it.write(body) }
+                    OutputStreamWriter(conn!!.outputStream, Charsets.UTF_8).use { it.write(body) }
                 }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } }.orEmpty()
+                val code = conn!!.responseCode
+                val stream = if (code in 200..299) conn!!.inputStream else conn!!.errorStream
+                val text = stream?.let { readBounded(it) }.orEmpty()
                 if (code in 200..299) {
                     AdapterResult.Success(text)
                 } else {
                     AdapterResult.Failure("HTTP $code: ${text.take(120)}")
                 }
             }.getOrElse { ex ->
-                AdapterResult.Failure("REST bridge unreachable: ${ex.message ?: "network error"}")
+                AdapterResult.Failure("REST bridge unreachable: ${ex.message?.take(100) ?: "network error"}")
+            }.also {
+                conn?.disconnect()
             }
         }
 
@@ -576,11 +629,15 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
             }
         }
 
-    override suspend fun setDeviceBlocked(mac: String, blocked: Boolean): AdapterResult<Unit> =
-        when (val res = request("POST", "/clients/$mac/block", """{"blocked":$blocked}""")) {
+    override suspend fun setDeviceBlocked(mac: String, blocked: Boolean): AdapterResult<Unit> {
+        val cleanMac = mac.trim().uppercase().replace("-", ":")
+        if (!NetworkFormatters.isValidMac(cleanMac)) return AdapterResult.Failure("Invalid MAC address")
+        val payload = buildJsonObject { put("blocked", blocked) }.toString()
+        return when (val res = request("POST", "/clients/$cleanMac/block", payload)) {
             is AdapterResult.Success -> AdapterResult.Success(Unit)
             is AdapterResult.Failure -> res
         }
+    }
 
     override suspend fun addAllowedDevice(
         name: String,
@@ -588,16 +645,23 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
         category: DeviceCategory,
         isGuest: Boolean
     ): AdapterResult<NetworkDevice> {
-        val body = """{"name":"$name","mac":"$mac","category":"${category.name}","isGuest":$isGuest}"""
+        val cleanMac = mac.trim().uppercase().replace("-", ":")
+        if (!NetworkFormatters.isValidMac(cleanMac)) return AdapterResult.Failure("Invalid MAC address")
+        val body = buildJsonObject {
+            put("name", name.trim())
+            put("mac", cleanMac)
+            put("category", category.name)
+            put("isGuest", isGuest)
+        }.toString()
         return when (val res = request("POST", "/clients", body)) {
             is AdapterResult.Failure -> res
             is AdapterResult.Success -> AdapterResult.Success(
                 NetworkDevice(
-                    id = "rest-$mac",
-                    mac = mac.uppercase(),
+                    id = "rest-$cleanMac",
+                    mac = cleanMac,
                     ip = "pending",
-                    name = name,
-                    vendor = OuiVendorLookup.lookup(mac),
+                    name = name.trim(),
+                    vendor = OuiVendorLookup.lookup(cleanMac),
                     category = category,
                     isGuest = isGuest
                 )
@@ -605,28 +669,37 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
         }
     }
 
-    override suspend fun removeDevice(mac: String): AdapterResult<Unit> =
-        when (val res = request("DELETE", "/clients/$mac")) {
-            is AdapterResult.Success -> AdapterResult.Success(Unit)
-            is AdapterResult.Failure -> res
-        }
-
-    override suspend fun setBandwidthLimit(mac: String, downMbps: Int?, upMbps: Int?): AdapterResult<Unit> {
-        val payload = buildJsonObject {
-            if (downMbps != null) put("downloadMbps", downMbps)
-            if (upMbps != null) put("uploadMbps", upMbps)
-        }.toString()
-        return when (val res = request("POST", "/clients/$mac/limit", payload)) {
+    override suspend fun removeDevice(mac: String): AdapterResult<Unit> {
+        val cleanMac = mac.trim().uppercase().replace("-", ":")
+        if (!NetworkFormatters.isValidMac(cleanMac)) return AdapterResult.Failure("Invalid MAC address")
+        return when (val res = request("DELETE", "/clients/$cleanMac")) {
             is AdapterResult.Success -> AdapterResult.Success(Unit)
             is AdapterResult.Failure -> res
         }
     }
 
-    override suspend fun pauseDevice(mac: String, durationMinutes: Int?): AdapterResult<Unit> =
-        when (val res = request("POST", "/clients/$mac/pause", """{"minutes":${durationMinutes ?: 0}}""")) {
+    override suspend fun setBandwidthLimit(mac: String, downMbps: Int?, upMbps: Int?): AdapterResult<Unit> {
+        val cleanMac = mac.trim().uppercase().replace("-", ":")
+        if (!NetworkFormatters.isValidMac(cleanMac)) return AdapterResult.Failure("Invalid MAC address")
+        val payload = buildJsonObject {
+            if (downMbps != null) put("downloadMbps", downMbps)
+            if (upMbps != null) put("uploadMbps", upMbps)
+        }.toString()
+        return when (val res = request("POST", "/clients/$cleanMac/limit", payload)) {
             is AdapterResult.Success -> AdapterResult.Success(Unit)
             is AdapterResult.Failure -> res
         }
+    }
+
+    override suspend fun pauseDevice(mac: String, durationMinutes: Int?): AdapterResult<Unit> {
+        val cleanMac = mac.trim().uppercase().replace("-", ":")
+        if (!NetworkFormatters.isValidMac(cleanMac)) return AdapterResult.Failure("Invalid MAC address")
+        val payload = buildJsonObject { put("minutes", durationMinutes ?: 0) }.toString()
+        return when (val res = request("POST", "/clients/$cleanMac/pause", payload)) {
+            is AdapterResult.Success -> AdapterResult.Success(Unit)
+            is AdapterResult.Failure -> res
+        }
+    }
 
     override suspend fun fetchWifiConfig(): AdapterResult<RouterWifiConfig> =
         when (val res = request("GET", "/wifi/config")) {

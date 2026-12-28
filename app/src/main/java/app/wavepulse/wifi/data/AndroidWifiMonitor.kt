@@ -179,8 +179,13 @@ class AndroidWifiMonitor(private val context: Context) {
                         sr.capabilities.contains("WEP", true) -> "WEP"
                         else -> "Open"
                     }
+                    val apSsid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        sr.wifiSsid?.toString()?.removePrefix("\"")?.removeSuffix("\"")
+                    } else {
+                        @Suppress("DEPRECATION") sr.SSID
+                    }
                     NearbyNetwork(
-                        ssid = sr.SSID?.takeIf { it.isNotBlank() } ?: "Hidden Network",
+                        ssid = apSsid?.takeIf { it.isNotBlank() } ?: "Hidden Network",
                         bssid = sr.BSSID ?: "",
                         rssiDbm = sr.level,
                         frequencyMhz = sr.frequency,

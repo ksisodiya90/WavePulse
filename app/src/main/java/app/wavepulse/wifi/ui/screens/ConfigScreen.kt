@@ -20,9 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -100,6 +100,7 @@ fun ConfigScreen(
     var draftConfig by remember { mutableStateOf(state.routerConfig) }
     var draftProfile by remember { mutableStateOf(state.preferences.routerProfile) }
     var showPassword by remember { mutableStateOf(false) }
+    var showGuestPassword by remember { mutableStateOf(false) }
     var showRebootDialog by remember { mutableStateOf(false) }
     var showScheduleDialog by remember { mutableStateOf(false) }
     var txPowerDetent by remember { mutableIntStateOf(draftConfig.txPowerPercent / 10) }
@@ -180,6 +181,16 @@ fun ConfigScreen(
                                 onValueChange = { draftProfile = draftProfile.copy(customBaseUrl = it) },
                                 label = { Text("REST Base URL") },
                                 placeholder = { Text("http://192.168.1.1:8080/api") },
+                                supportingText = {
+                                    val url = draftProfile.customBaseUrl.trim()
+                                    if (url.startsWith("http://", true) && !NetworkFormatters.isPrivateLanHost(url)) {
+                                        Text("Use https:// outside private LAN — cleartext HTTP is blocked", color = waveColors.bad)
+                                    }
+                                },
+                                isError = draftProfile.customBaseUrl.trim().let {
+                                    it.isNotEmpty() && (!NetworkFormatters.isSafeHttpUrl(it) ||
+                                        (it.startsWith("http://", true) && !NetworkFormatters.isPrivateLanHost(it)))
+                                },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -398,6 +409,12 @@ fun ConfigScreen(
                         onValueChange = { draftConfig = draftConfig.copy(guestPassword = it) },
                         label = { Text("Guest Password") },
                         singleLine = true,
+                        visualTransformation = if (showGuestPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { haptics.tap(); showGuestPassword = !showGuestPassword }) {
+                                Icon(if (showGuestPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+                            }
+                        },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -510,7 +527,7 @@ fun ConfigScreen(
                         modifier = Modifier.weight(1f),
                         shape = CircleShape
                     ) {
-                        Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Wi-Fi")
                     }
@@ -522,7 +539,7 @@ fun ConfigScreen(
                         modifier = Modifier.weight(1f),
                         shape = CircleShape
                     ) {
-                        Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Network")
                     }

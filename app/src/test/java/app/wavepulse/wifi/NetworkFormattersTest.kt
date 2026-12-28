@@ -26,4 +26,24 @@ class NetworkFormattersTest {
         val openPayload = NetworkFormatters.buildWifiQrPayload("CafeFree", "", "Open", false)
         assertEquals("WIFI:T:nopass;S:CafeFree;P:;H:false;;", openPayload)
     }
+
+    @Test
+    fun validatesRouterHostAndHttpUrlsSafely() {
+        assertTrue(NetworkFormatters.isSafeRouterHost("192.168.1.1"))
+        assertTrue(NetworkFormatters.isSafeRouterHost("openwrt.lan:8080"))
+        assertFalse(NetworkFormatters.isSafeRouterHost("http://192.168.1.1/ubus"))
+        assertFalse(NetworkFormatters.isSafeRouterHost("192.168.1.1@evil.com"))
+        assertFalse(NetworkFormatters.isSafeRouterHost("router..lan"))
+
+        assertTrue(NetworkFormatters.isSafeHttpUrl("https://router.example.com/api"))
+        assertTrue(NetworkFormatters.isSafeHttpUrl("http://192.168.1.1:8080/api"))
+        assertFalse(NetworkFormatters.isSafeHttpUrl("file:///etc/passwd"))
+        assertFalse(NetworkFormatters.isSafeHttpUrl("http://user:pass@192.168.1.1/api"))
+
+        assertTrue(NetworkFormatters.isPrivateLanHost("http://192.168.1.1:8080/api"))
+        assertTrue(NetworkFormatters.isPrivateLanHost("10.0.0.1"))
+        assertTrue(NetworkFormatters.isPrivateLanHost("172.16.0.1"))
+        assertFalse(NetworkFormatters.isPrivateLanHost("http://example.com/api"))
+        assertFalse(NetworkFormatters.isPrivateLanHost("172.32.0.1"))
+    }
 }

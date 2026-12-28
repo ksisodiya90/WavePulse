@@ -117,21 +117,40 @@ class PreferencesStore(private val context: Context) {
         .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
         .map { prefs ->
             val raw = prefs[keyPrefs]
-            if (raw.isNullOrBlank()) {
+            val decoded = if (raw.isNullOrBlank()) {
                 seedPreferences()
             } else {
                 runCatching { json.decodeFromString<AppPreferences>(raw) }
                     .getOrElse { seedPreferences() }
             }
+            decryptSecrets(decoded)
         }
 
     suspend fun update(transform: (AppPreferences) -> AppPreferences) {
         context.waveDataStore.edit { prefs ->
-            val current = prefs[keyPrefs]?.let {
+            val currentRaw = prefs[keyPrefs]?.let {
                 runCatching { json.decodeFromString<AppPreferences>(it) }.getOrNull()
             } ?: seedPreferences()
-            val updated = transform(current)
-            prefs[keyPrefs] = json.encodeToString(updated)
+            val updated = transform(decryptSecrets(currentRaw))
+            prefs[keyPrefs] = json.encodeToString(encryptSecrets(updated))
         }
     }
+
+    private fun encryptSecrets(prefs: AppPreferences): AppPreferences = prefs.copy(
+        routerProfile = prefs.routerProfile.copy(
+            apiToken = CryptoHelper.encrypt(prefs.routerProfile.apiToken)
+        ),
+        savedWifiProfiles = prefs.savedWifiProfiles.map { p ->
+            p.copy(password = CryptoHelper.encrypt(p.password))
+        }
+    )
+
+    private fun decryptSecrets(prefs: AppPreferences): AppPreferences = prefs.copy(
+        routerProfile = prefs.routerProfile.copy(
+            apiToken = CryptoHelper.decrypt(prefs.routerProfile.apiToken)
+        ),
+        savedWifiProfiles = prefs.savedWifiProfiles.map { p ->
+            p.copy(password = CryptoHelper.decrypt(p.password))
+        }
+    )
 }
