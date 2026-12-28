@@ -5,18 +5,19 @@ import app.wavepulse.wifi.model.RouterAdapterMode
 import app.wavepulse.wifi.model.RouterProfile
 
 class RouterAdapterFactory {
-    private val demoAdapter = DemoRouterAdapter()
+    private val unlinkedAdapter = UnlinkedRouterAdapter()
 
     fun create(profile: RouterProfile): RouterAdapter = when (profile.mode) {
-        RouterAdapterMode.DEMO -> demoAdapter
+        RouterAdapterMode.NONE -> unlinkedAdapter
         RouterAdapterMode.OPENWRT -> OpenWrtRouterAdapter(profile)
         RouterAdapterMode.CUSTOM_REST -> GenericRestRouterAdapter(profile)
     }
 }
 
 class WifiRepository(context: Context) {
-    val prefs = PreferencesStore(context)
-    val wifiMonitor = AndroidWifiMonitor(context)
+    val appContext: Context = context.applicationContext
+    val prefs = PreferencesStore(appContext)
+    val wifiMonitor = AndroidWifiMonitor(appContext)
     val lanScanner = LanScanner()
     private val adapterFactory = RouterAdapterFactory()
 

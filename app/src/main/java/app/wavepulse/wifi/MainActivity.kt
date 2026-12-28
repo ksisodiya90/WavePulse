@@ -233,8 +233,10 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 // Floating Top Bar
                 FloatingTopBar(
                     ssid = state.wifiInfo?.ssid ?: "WavePulse",
-                    subtitle = state.wifiInfo?.let { "${it.band.label} · Ch ${it.channel} · ${it.rssiDbm} dBm" }
-                        ?: "Checking Wi-Fi…",
+                    subtitle = state.wifiInfo?.let {
+                        val chText = if (it.channel > 0) "Ch ${it.channel}" else "${it.frequencyMhz} MHz"
+                        "${it.band.label} · $chText · ${it.rssiDbm} dBm"
+                    } ?: if (!state.readiness.isWifiEnabled) "Wi-Fi is turned off" else "Not connected to Wi-Fi",
                     badge = state.dataSourceBadge,
                     isScanning = state.isScanning,
                     scrolled = isScrolled,

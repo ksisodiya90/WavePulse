@@ -110,6 +110,22 @@ fun ChannelAnalyzerScreen(
             }
         }
 
+        // Live scan notice (throttling / permission / location toggle)
+        state.scanNotice?.let { notice ->
+            item {
+                ExpressiveCard(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    cornerRadius = 22.dp
+                ) {
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+
         // Best Channel recommendation hero
         if (recommended != null) {
             item {
@@ -153,54 +169,68 @@ fun ChannelAnalyzerScreen(
             }
         }
 
-        // Overlapping RF Spectrum Bell-Curve Graph
-        item {
-            SectionHeader("Spectrum Overlap", "Bell-curve signal footprint by channel")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
-                SpectrumGraph(
-                    networks = bandNetworks,
-                    band = selectedBand,
-                    primaryColor = MaterialTheme.colorScheme.primary,
-                    gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    if (selectedBand == WifiBand.BAND_2_4) {
-                        listOf("Ch 1", "Ch 3", "Ch 6", "Ch 9", "Ch 11", "Ch 13").forEach {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    } else {
-                        listOf("36", "44", "52", "100", "149", "161").forEach {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (bandNetworks.isEmpty()) {
+            item {
+                ExpressiveCard(cornerRadius = 26.dp) {
+                    Text("No ${selectedBand.label} networks scanned yet", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Make sure Precise Location permission and device Location toggle are ON, then tap the Refresh button in the top bar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            // Overlapping RF Spectrum Bell-Curve Graph
+            item {
+                SectionHeader("Spectrum Overlap", "Bell-curve signal footprint by channel")
+                Spacer(Modifier.height(6.dp))
+                ExpressiveCard(cornerRadius = 28.dp) {
+                    SpectrumGraph(
+                        networks = bandNetworks,
+                        band = selectedBand,
+                        primaryColor = MaterialTheme.colorScheme.primary,
+                        gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (selectedBand == WifiBand.BAND_2_4) {
+                            listOf("Ch 1", "Ch 3", "Ch 6", "Ch 9", "Ch 11", "Ch 13").forEach {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            listOf("36", "44", "52", "100", "149", "161").forEach {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // Channel Congestion Rating Matrix
-        item {
-            SectionHeader("Channel Ratings", "Higher stars mean cleaner airwaves")
-            Spacer(Modifier.height(6.dp))
-            ExpressiveCard(cornerRadius = 28.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    channelScores.forEach { score ->
-                        ChannelScoreRow(score)
+            // Channel Congestion Rating Matrix
+            item {
+                SectionHeader("Channel Ratings", "Higher stars mean cleaner airwaves")
+                Spacer(Modifier.height(6.dp))
+                ExpressiveCard(cornerRadius = 28.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        channelScores.forEach { score ->
+                            ChannelScoreRow(score)
+                        }
                     }
                 }
             }
-        }
 
-        // Nearby Access Points
-        item {
-            SectionHeader("Nearby Networks (${bandNetworks.size})", "Sorted strongest to weakest")
-        }
-        items(bandNetworks, key = { it.bssid + it.channel + it.ssid }) { ap ->
-            NearbyNetworkCard(ap)
+            // Nearby Access Points
+            item {
+                SectionHeader("Nearby Networks (${bandNetworks.size})", "Sorted strongest to weakest")
+            }
+            items(bandNetworks, key = { it.bssid + it.channel + it.ssid }) { ap ->
+                NearbyNetworkCard(ap)
+            }
         }
     }
 }

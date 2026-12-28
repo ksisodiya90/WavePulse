@@ -5,10 +5,7 @@ import app.wavepulse.wifi.model.DeviceCategory
 import app.wavepulse.wifi.model.NetworkDevice
 import app.wavepulse.wifi.model.RouterProfile
 import app.wavepulse.wifi.model.RouterWifiConfig
-import app.wavepulse.wifi.model.WifiBand
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,14 +18,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.UUID
-import kotlin.math.max
-import kotlin.random.Random
 
 sealed class AdapterResult<out T> {
     data class Success<T>(val data: T, val note: String? = null) : AdapterResult<T>()
@@ -37,7 +31,7 @@ sealed class AdapterResult<out T> {
 
 interface RouterAdapter {
     val displayName: String
-    val isSimulated: Boolean
+    val isConfigured: Boolean
 
     suspend fun testConnection(): AdapterResult<String>
     suspend fun fetchClients(): AdapterResult<List<NetworkDevice>>
@@ -52,293 +46,40 @@ interface RouterAdapter {
 }
 
 /**
- * Interactive local stateful simulator that behaves like a full Wi-Fi 6/7 router
- * with live fluctuating client traffic, MAC allow/block controls, QoS speed limits,
- * pause timers, and guest Wi-Fi configuration.
+ * Honest unlinked state when no router admin API is configured.
+ * Stock Android cannot block/throttle other LAN devices or edit router Wi-Fi settings
+ * directly without connecting to the router's admin API (or opening its web UI).
  */
-class DemoRouterAdapter : RouterAdapter {
-    override val displayName = "WavePulse Demo Router"
-    override val isSimulated = true
+class UnlinkedRouterAdapter : RouterAdapter {
+    override val displayName = "No Router API Linked"
+    override val isConfigured = false
 
-    private val mutex = Mutex()
-    private val random = Random(System.currentTimeMillis())
-    private var config = RouterWifiConfig()
-    private val clients = mutableListOf(
-        NetworkDevice(
-            id = "dev-phone",
-            mac = "A4:83:E7:42:10:9F",
-            ip = "192.168.1.102",
-            name = "This Android Phone",
-            vendor = "Google",
-            category = DeviceCategory.PHONE,
-            isCurrentDevice = true,
-            signalDbm = -44,
-            band = WifiBand.BAND_5,
-            downloadMbpsNow = 24.6f,
-            uploadMbpsNow = 6.2f,
-            totalTodayMb = 2840
-        ),
-        NetworkDevice(
-            id = "dev-mac",
-            mac = "3C:22:FB:91:3C:14",
-            ip = "192.168.1.105",
-            name = "MacBook Pro M4",
-            vendor = "Apple",
-            category = DeviceCategory.LAPTOP,
-            signalDbm = -49,
-            band = WifiBand.BAND_5,
-            downloadMbpsNow = 42.3f,
-            uploadMbpsNow = 14.8f,
-            totalTodayMb = 8420
-        ),
-        NetworkDevice(
-            id = "dev-tv",
-            mac = "58:FD:B1:88:12:4C",
-            ip = "192.168.1.111",
-            name = "Living Room LG OLED",
-            vendor = "LG Electronics",
-            category = DeviceCategory.TV_MEDIA,
-            signalDbm = -53,
-            band = WifiBand.BAND_5,
-            downloadMbpsNow = 19.8f,
-            uploadMbpsNow = 0.8f,
-            downloadLimitMbps = 50,
-            totalTodayMb = 14350
-        ),
-        NetworkDevice(
-            id = "dev-ps5",
-            mac = "70:9E:29:AA:41:08",
-            ip = "192.168.1.118",
-            name = "PlayStation 5",
-            vendor = "Sony",
-            category = DeviceCategory.GAMING,
-            signalDbm = -58,
-            band = WifiBand.BAND_5,
-            downloadMbpsNow = 11.4f,
-            uploadMbpsNow = 3.1f,
-            totalTodayMb = 6210
-        ),
-        NetworkDevice(
-            id = "dev-switch",
-            mac = "B8:8A:EC:19:44:2C",
-            ip = "192.168.1.124",
-            name = "Nintendo Switch OLED",
-            vendor = "Nintendo",
-            category = DeviceCategory.GAMING,
-            signalDbm = -64,
-            band = WifiBand.BAND_2_4,
-            downloadMbpsNow = 0.4f,
-            uploadMbpsNow = 0.1f,
-            downloadLimitMbps = 20,
-            uploadLimitMbps = 5,
-            totalTodayMb = 540
-        ),
-        NetworkDevice(
-            id = "dev-pi",
-            mac = "E4:5F:01:63:77:0A",
-            ip = "192.168.1.130",
-            name = "Raspberry Pi 5 Lab",
-            vendor = "Raspberry Pi",
-            category = DeviceCategory.SERVER,
-            signalDbm = -47,
-            band = WifiBand.BAND_5,
-            downloadMbpsNow = 4.2f,
-            uploadMbpsNow = 9.5f,
-            totalTodayMb = 3980
-        ),
-        NetworkDevice(
-            id = "dev-speaker",
-            mac = "78:28:CA:20:8E:51",
-            ip = "192.168.1.142",
-            name = "Sonos Era 300",
-            vendor = "Sonos",
-            category = DeviceCategory.TV_MEDIA,
-            signalDbm = -56,
-            band = WifiBand.BAND_5,
-            downloadMbpsNow = 1.9f,
-            uploadMbpsNow = 0.1f,
-            totalTodayMb = 890
-        ),
-        NetworkDevice(
-            id = "dev-vac",
-            mac = "B0:4A:39:D2:55:19",
-            ip = "192.168.1.158",
-            name = "Roborock S8 MaxV",
-            vendor = "Roborock",
-            category = DeviceCategory.IOT,
-            signalDbm = -68,
-            band = WifiBand.BAND_2_4,
-            downloadMbpsNow = 0.1f,
-            uploadMbpsNow = 0.2f,
-            totalTodayMb = 42
-        ),
-        NetworkDevice(
-            id = "dev-esp",
-            mac = "24:0A:C4:71:09:B4",
-            ip = "192.168.1.164",
-            name = "Balcony Smart Plug",
-            vendor = "Espressif",
-            category = DeviceCategory.IOT,
-            signalDbm = -72,
-            band = WifiBand.BAND_2_4,
-            downloadMbpsNow = 0.02f,
-            uploadMbpsNow = 0.03f,
-            totalTodayMb = 12
-        ),
-        NetworkDevice(
-            id = "dev-guest",
-            mac = "F0:18:98:CC:02:8E",
-            ip = "192.168.1.201",
-            name = "Guest iPhone",
-            vendor = "Apple",
-            category = DeviceCategory.GUEST,
-            isGuest = true,
-            isBlocked = false,
-            signalDbm = -61,
-            band = WifiBand.BAND_2_4,
-            downloadMbpsNow = 6.5f,
-            uploadMbpsNow = 1.4f,
-            downloadLimitMbps = 25,
-            uploadLimitMbps = 10,
-            totalTodayMb = 640
-        )
-    )
+    private val msg = "Connect OpenWrt or a Custom REST API in Config (or tap Open Router Admin)"
 
-    override suspend fun testConnection(): AdapterResult<String> =
-        AdapterResult.Success("Demo Simulator ready · 10 virtual clients active")
-
-    override suspend fun fetchClients(): AdapterResult<List<NetworkDevice>> = mutex.withLock {
-        val now = System.currentTimeMillis()
-        for (i in clients.indices) {
-            val d = clients[i]
-            val expiredPause = d.pausedUntilEpochMs != null && d.pausedUntilEpochMs <= now
-            val activePause = d.pausedUntilEpochMs != null && d.pausedUntilEpochMs > now
-            val newDown = if (d.isBlocked || activePause || !d.isOnline) {
-                0f
-            } else {
-                val cap = d.downloadLimitMbps?.toFloat() ?: 95f
-                val drift = (random.nextFloat() - 0.48f) * max(1.2f, d.downloadMbpsNow * 0.35f)
-                (d.downloadMbpsNow + drift).coerceIn(0.05f, cap * 0.92f)
-            }
-            val newUp = if (d.isBlocked || activePause || !d.isOnline) {
-                0f
-            } else {
-                val cap = d.uploadLimitMbps?.toFloat() ?: 40f
-                val drift = (random.nextFloat() - 0.48f) * max(0.4f, d.uploadMbpsNow * 0.35f)
-                (d.uploadMbpsNow + drift).coerceIn(0.02f, cap * 0.85f)
-            }
-            val signalShift = random.nextInt(-1, 2)
-            clients[i] = d.copy(
-                pausedUntilEpochMs = if (expiredPause) null else d.pausedUntilEpochMs,
-                downloadMbpsNow = newDown,
-                uploadMbpsNow = newUp,
-                signalDbm = (d.signalDbm + signalShift).coerceIn(-86, -34)
-            )
-        }
-        AdapterResult.Success(clients.toList())
-    }
-
-    override suspend fun setDeviceBlocked(mac: String, blocked: Boolean): AdapterResult<Unit> = mutex.withLock {
-        val idx = clients.indexOfFirst { it.mac.equals(mac, ignoreCase = true) }
-        if (idx == -1) return@withLock AdapterResult.Failure("Device $mac not found")
-        clients[idx] = clients[idx].copy(
-            isBlocked = blocked,
-            downloadMbpsNow = if (blocked) 0f else clients[idx].downloadMbpsNow,
-            uploadMbpsNow = if (blocked) 0f else clients[idx].uploadMbpsNow
-        )
-        AdapterResult.Success(Unit)
-    }
-
+    override suspend fun testConnection(): AdapterResult<String> = AdapterResult.Failure(msg)
+    override suspend fun fetchClients(): AdapterResult<List<NetworkDevice>> = AdapterResult.Success(emptyList())
+    override suspend fun setDeviceBlocked(mac: String, blocked: Boolean): AdapterResult<Unit> = AdapterResult.Failure(msg)
     override suspend fun addAllowedDevice(
         name: String,
         mac: String,
         category: DeviceCategory,
         isGuest: Boolean
-    ): AdapterResult<NetworkDevice> = mutex.withLock {
-        val normalizedMac = mac.trim().uppercase().replace("-", ":")
-        val existing = clients.indexOfFirst { it.mac.equals(normalizedMac, ignoreCase = true) }
-        if (existing != -1) {
-            clients[existing] = clients[existing].copy(
-                name = name.trim(),
-                isBlocked = false,
-                isGuest = isGuest,
-                category = category
-            )
-            return@withLock AdapterResult.Success(clients[existing])
-        }
-        val nextHost = 210 + (clients.size % 40)
-        val newDev = NetworkDevice(
-            id = "dev-${UUID.randomUUID().toString().take(8)}",
-            mac = normalizedMac,
-            ip = "192.168.1.$nextHost",
-            name = name.trim(),
-            vendor = OuiVendorLookup.lookup(normalizedMac),
-            category = category,
-            isGuest = isGuest,
-            signalDbm = -57,
-            band = if (isGuest) WifiBand.BAND_2_4 else WifiBand.BAND_5,
-            downloadMbpsNow = 1.2f,
-            uploadMbpsNow = 0.3f,
-            downloadLimitMbps = if (isGuest) config.guestLimitMbps else null
-        )
-        clients.add(0, newDev)
-        AdapterResult.Success(newDev)
-    }
-
-    override suspend fun removeDevice(mac: String): AdapterResult<Unit> = mutex.withLock {
-        val removed = clients.removeAll { it.mac.equals(mac, ignoreCase = true) && !it.isCurrentDevice }
-        if (removed) AdapterResult.Success(Unit) else AdapterResult.Failure("Cannot remove active host phone or missing device")
-    }
-
-    override suspend fun setBandwidthLimit(
-        mac: String,
-        downMbps: Int?,
-        upMbps: Int?
-    ): AdapterResult<Unit> = mutex.withLock {
-        val idx = clients.indexOfFirst { it.mac.equals(mac, ignoreCase = true) }
-        if (idx == -1) return@withLock AdapterResult.Failure("Device $mac not found")
-        val d = clients[idx]
-        clients[idx] = d.copy(
-            downloadLimitMbps = downMbps,
-            uploadLimitMbps = upMbps,
-            downloadMbpsNow = downMbps?.let { minOf(d.downloadMbpsNow, it.toFloat()) } ?: d.downloadMbpsNow,
-            uploadMbpsNow = upMbps?.let { minOf(d.uploadMbpsNow, it.toFloat()) } ?: d.uploadMbpsNow
-        )
-        AdapterResult.Success(Unit)
-    }
-
-    override suspend fun pauseDevice(mac: String, durationMinutes: Int?): AdapterResult<Unit> = mutex.withLock {
-        val idx = clients.indexOfFirst { it.mac.equals(mac, ignoreCase = true) }
-        if (idx == -1) return@withLock AdapterResult.Failure("Device $mac not found")
-        val until = durationMinutes?.let { System.currentTimeMillis() + it * 60_000L }
-        clients[idx] = clients[idx].copy(
-            pausedUntilEpochMs = until,
-            downloadMbpsNow = if (until != null) 0f else clients[idx].downloadMbpsNow,
-            uploadMbpsNow = if (until != null) 0f else clients[idx].uploadMbpsNow
-        )
-        AdapterResult.Success(Unit)
-    }
-
-    override suspend fun fetchWifiConfig(): AdapterResult<RouterWifiConfig> = mutex.withLock {
-        AdapterResult.Success(config)
-    }
-
-    override suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig> = mutex.withLock {
-        this.config = config
-        AdapterResult.Success(config, "Applied to Demo Router")
-    }
-
-    override suspend fun rebootRouter(): AdapterResult<Unit> =
-        AdapterResult.Success(Unit, "Demo Router restarted cleanly")
+    ): AdapterResult<NetworkDevice> = AdapterResult.Failure(msg)
+    override suspend fun removeDevice(mac: String): AdapterResult<Unit> = AdapterResult.Failure(msg)
+    override suspend fun setBandwidthLimit(mac: String, downMbps: Int?, upMbps: Int?): AdapterResult<Unit> = AdapterResult.Failure(msg)
+    override suspend fun pauseDevice(mac: String, durationMinutes: Int?): AdapterResult<Unit> = AdapterResult.Failure(msg)
+    override suspend fun fetchWifiConfig(): AdapterResult<RouterWifiConfig> = AdapterResult.Failure(msg)
+    override suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig> = AdapterResult.Failure(msg)
+    override suspend fun rebootRouter(): AdapterResult<Unit> = AdapterResult.Failure(msg)
 }
 
 /**
  * Real OpenWrt JSON-RPC (ubus) adapter.
- * Connects to http://<host>/ubus using standard LuCI ubus endpoints.
+ * Connects to http(s)://<host>/ubus using standard LuCI ubus endpoints.
  */
 class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
-    override val displayName = "OpenWrt (${profile.host})"
-    override val isSimulated = false
+    override val displayName = "OpenWrt (${profile.host.ifBlank { "not set" }})"
+    override val isConfigured = profile.host.isNotBlank()
 
     private val json = Json { ignoreUnknownKeys = true }
     private var sessionToken: String? = null
@@ -352,7 +93,7 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
     ): AdapterResult<JsonArray> = withContext(Dispatchers.IO) {
         val host = profile.host.trim()
         if (!NetworkFormatters.isSafeRouterHost(host)) {
-            return@withContext AdapterResult.Failure("Invalid router host format")
+            return@withContext AdapterResult.Failure("Enter a valid router IP or hostname (e.g. 192.168.1.1)")
         }
         var conn: HttpURLConnection? = null
         runCatching {
@@ -397,6 +138,7 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
 
     private suspend fun ensureSession(): AdapterResult<String> {
         sessionToken?.let { return AdapterResult.Success(it) }
+        if (profile.host.isBlank()) return AdapterResult.Failure("Set your OpenWrt router IP in Config")
         val loginParams = buildJsonObject {
             put("username", profile.username.ifBlank { "root" })
             put("password", profile.apiToken)
@@ -442,7 +184,8 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
                 name = name,
                 vendor = OuiVendorLookup.lookup(mac),
                 category = DeviceCategory.UNKNOWN,
-                isDiscoveredLive = true
+                isDiscoveredLive = true,
+                discoveredVia = "OpenWrt"
             )
         }
         return AdapterResult.Success(parsed)
@@ -450,9 +193,7 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
 
     override suspend fun setDeviceBlocked(mac: String, blocked: Boolean): AdapterResult<Unit> {
         val cleanMac = mac.trim().uppercase().replace("-", ":")
-        if (!NetworkFormatters.isValidMac(cleanMac)) {
-            return AdapterResult.Failure("Invalid MAC address")
-        }
+        if (!NetworkFormatters.isValidMac(cleanMac)) return AdapterResult.Failure("Invalid MAC address")
         if (ensureSession() is AdapterResult.Failure) return AdapterResult.Failure("OpenWrt login required")
         val ruleName = "wavepulse_block_${cleanMac.replace(":", "").lowercase()}"
         val params = if (blocked) {
@@ -488,9 +229,7 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
         isGuest: Boolean
     ): AdapterResult<NetworkDevice> {
         val cleanMac = mac.trim().uppercase().replace("-", ":")
-        if (!NetworkFormatters.isValidMac(cleanMac)) {
-            return AdapterResult.Failure("Invalid MAC address")
-        }
+        if (!NetworkFormatters.isValidMac(cleanMac)) return AdapterResult.Failure("Invalid MAC address")
         return AdapterResult.Success(
             NetworkDevice(
                 id = "owrt-$cleanMac",
@@ -499,23 +238,23 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
                 name = name.trim(),
                 vendor = OuiVendorLookup.lookup(cleanMac),
                 category = category,
-                isGuest = isGuest
+                isGuest = isGuest,
+                discoveredVia = "OpenWrt"
             ),
-            "Added to local allowlist (configure static lease in LuCI if desired)"
+            "Added locally — configure a static lease in LuCI if needed"
         )
     }
 
     override suspend fun removeDevice(mac: String): AdapterResult<Unit> = setDeviceBlocked(mac, true)
 
-    override suspend fun setBandwidthLimit(mac: String, downMbps: Int?, upMbps: Int?): AdapterResult<Unit> {
-        return AdapterResult.Failure("Per-MAC QoS requires OpenWrt SQM/nft-qos script installed on router")
-    }
+    override suspend fun setBandwidthLimit(mac: String, downMbps: Int?, upMbps: Int?): AdapterResult<Unit> =
+        AdapterResult.Failure("Per-MAC QoS requires SQM/nft-qos installed on your OpenWrt router")
 
     override suspend fun pauseDevice(mac: String, durationMinutes: Int?): AdapterResult<Unit> =
         setDeviceBlocked(mac, durationMinutes != null)
 
     override suspend fun fetchWifiConfig(): AdapterResult<RouterWifiConfig> {
-        if (ensureSession() is AdapterResult.Failure) return AdapterResult.Success(cachedConfig)
+        if (ensureSession() is AdapterResult.Failure) return AdapterResult.Failure("OpenWrt login required")
         val res = ubusCall("uci", "get", buildJsonObject { put("config", "wireless") })
         if (res is AdapterResult.Success) {
             val values = res.data.getOrNull(1)?.jsonObject?.get("values")?.jsonObject
@@ -533,9 +272,8 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
     }
 
     override suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig> {
-        cachedConfig = config
         if (ensureSession() is AdapterResult.Failure) return AdapterResult.Failure("OpenWrt login required")
-        return AdapterResult.Failure("Wireless commit requires selecting your router radio section (radio0/radio1) in LuCI")
+        return AdapterResult.Failure("Wireless commit requires selecting your radio section (radio0/radio1) in LuCI")
     }
 
     override suspend fun rebootRouter(): AdapterResult<Unit> {
@@ -547,9 +285,9 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
     }
 }
 
-private fun readBounded(stream: java.io.InputStream, maxBytes: Int = 512 * 1024): String {
+private fun readBounded(stream: InputStream, maxBytes: Int = 512 * 1024): String {
     val buffer = ByteArray(4096)
-    val out = java.io.ByteArrayOutputStream()
+    val out = ByteArrayOutputStream()
     stream.use { input ->
         while (out.size() < maxBytes) {
             val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - out.size()))
@@ -561,11 +299,11 @@ private fun readBounded(stream: java.io.InputStream, maxBytes: Int = 512 * 1024)
 }
 
 /**
- * Pluggable generic REST API adapter for custom bridges (UniFi proxy, ASUS Merlin, Home Assistant, Python/Node LAN agent).
+ * Pluggable generic REST API adapter for real router bridges (UniFi proxy, ASUS Merlin, Home Assistant, LAN agent).
  */
 class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
     override val displayName = "REST Bridge"
-    override val isSimulated = false
+    override val isConfigured = profile.customBaseUrl.isNotBlank()
     private val json = Json { ignoreUnknownKeys = true }
     private var cachedConfig = RouterWifiConfig()
 
@@ -573,7 +311,7 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
         withContext(Dispatchers.IO) {
             val base = profile.customBaseUrl.trim().trimEnd('/')
             if (!NetworkFormatters.isSafeHttpUrl(base)) {
-                return@withContext AdapterResult.Failure("Invalid REST base URL (use http:// or https:// without credentials)")
+                return@withContext AdapterResult.Failure("Enter a valid http:// or https:// REST base URL")
             }
             if (base.startsWith("http://", true) && !NetworkFormatters.isPrivateLanHost(base)) {
                 return@withContext AdapterResult.Failure("Refusing unencrypted HTTP outside private LAN — use https://")
@@ -663,7 +401,8 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
                     name = name.trim(),
                     vendor = OuiVendorLookup.lookup(cleanMac),
                     category = category,
-                    isGuest = isGuest
+                    isGuest = isGuest,
+                    discoveredVia = "REST API"
                 )
             )
         }
@@ -703,11 +442,11 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
 
     override suspend fun fetchWifiConfig(): AdapterResult<RouterWifiConfig> =
         when (val res = request("GET", "/wifi/config")) {
-            is AdapterResult.Failure -> AdapterResult.Success(cachedConfig)
+            is AdapterResult.Failure -> AdapterResult.Failure(res.reason)
             is AdapterResult.Success -> runCatching {
                 cachedConfig = json.decodeFromString<RouterWifiConfig>(res.data)
                 AdapterResult.Success(cachedConfig)
-            }.getOrElse { AdapterResult.Success(cachedConfig) }
+            }.getOrElse { AdapterResult.Failure("Invalid /wifi/config JSON schema") }
         }
 
     override suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig> {

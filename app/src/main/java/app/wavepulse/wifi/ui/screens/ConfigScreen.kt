@@ -138,12 +138,30 @@ fun ConfigScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 when (draftProfile.mode) {
-                    RouterAdapterMode.DEMO -> {
-                        Text(
-                            "Full interactive router simulation running locally. All device blocking, QoS caps, guest Wi-Fi, and channel updates apply immediately.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    RouterAdapterMode.NONE -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Reading live Wi-Fi telemetry directly from Android. Stock Android restricts blocking/throttling other devices or changing router settings unless you connect OpenWrt, a Custom REST API, or open your router's admin web page.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val gw = state.wifiInfo?.gatewayIp
+                            if (!gw.isNullOrBlank() && app.wavepulse.wifi.domain.NetworkFormatters.isValidIpv4(gw)) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://$gw")))
+                                        }
+                                    },
+                                    shape = CircleShape
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Open Router Admin ($gw)")
+                                }
+                            }
+                        }
                     }
                     RouterAdapterMode.OPENWRT -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

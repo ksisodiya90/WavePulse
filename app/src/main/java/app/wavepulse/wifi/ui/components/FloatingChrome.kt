@@ -103,14 +103,14 @@ fun FloatingTopBar(
     )
 
     val badgeContainer = when (badge) {
-        DataSourceBadge.LIVE -> waveColors.goodContainer
-        DataSourceBadge.HYBRID -> MaterialTheme.colorScheme.secondaryContainer
-        DataSourceBadge.DEMO -> MaterialTheme.colorScheme.tertiaryContainer
+        DataSourceBadge.LIVE, DataSourceBadge.ROUTER -> waveColors.goodContainer
+        DataSourceBadge.LIMITED -> waveColors.warnContainer
+        DataSourceBadge.OFFLINE -> waveColors.badContainer
     }
     val badgeContent = when (badge) {
-        DataSourceBadge.LIVE -> waveColors.onGoodContainer
-        DataSourceBadge.HYBRID -> MaterialTheme.colorScheme.onSecondaryContainer
-        DataSourceBadge.DEMO -> MaterialTheme.colorScheme.onTertiaryContainer
+        DataSourceBadge.LIVE, DataSourceBadge.ROUTER -> waveColors.onGoodContainer
+        DataSourceBadge.LIMITED -> waveColors.warn
+        DataSourceBadge.OFFLINE -> waveColors.bad
     }
 
     Box(

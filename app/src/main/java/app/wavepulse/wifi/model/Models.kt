@@ -27,15 +27,16 @@ enum class HapticIntensity(val label: String) {
 
 @Serializable
 enum class RouterAdapterMode(val label: String, val badge: String) {
-    DEMO("Demo Simulator", "DEMO"),
+    NONE("No Router API", "LOCAL"),
     OPENWRT("OpenWrt (ubus)", "OPENWRT"),
     CUSTOM_REST("Custom REST API", "API")
 }
 
 enum class DataSourceBadge(val label: String) {
     LIVE("LIVE"),
-    HYBRID("HYBRID"),
-    DEMO("DEMO")
+    ROUTER("ROUTER"),
+    LIMITED("LIMITED"),
+    OFFLINE("OFFLINE")
 }
 
 @Serializable
@@ -64,25 +65,47 @@ enum class HealthGrade(val label: String) {
     POOR("Poor")
 }
 
+data class WifiReadiness(
+    val hasFineLocation: Boolean = false,
+    val hasNearbyWifi: Boolean = false,
+    val isLocationEnabled: Boolean = false,
+    val isWifiEnabled: Boolean = false,
+    val isWifiConnected: Boolean = false
+) {
+    val canReadSsidAndScan: Boolean
+        get() = hasFineLocation && isLocationEnabled
+}
+
 data class ConnectedWifiInfo(
     val ssid: String,
     val bssid: String,
+    val ssidRedacted: Boolean = false,
     val rssiDbm: Int,
+    val signalBars: Int = 0, // 0..4
     val linkSpeedMbps: Int,
     val txSpeedMbps: Int,
     val rxSpeedMbps: Int,
+    val maxTxSpeedMbps: Int? = null,
+    val maxRxSpeedMbps: Int? = null,
     val frequencyMhz: Int,
     val channel: Int,
     val band: WifiBand,
     val wifiStandard: String,
     val security: String,
     val localIp: String,
+    val ipv6Addresses: List<String> = emptyList(),
     val subnetMask: String,
+    val prefixLength: Int = 24,
     val gatewayIp: String,
+    val dhcpServerIp: String? = null,
+    val leaseDurationSec: Int? = null,
     val dnsServers: List<String>,
     val isMetered: Boolean,
-    val isLiveFromOs: Boolean,
-    val channelWidthMhz: Int = 80
+    val internetValidated: Boolean = false,
+    val isCaptivePortal: Boolean = false,
+    val gatewayBanner: String? = null,
+    val isLiveFromOs: Boolean = true,
+    val channelWidthMhz: Int = 20
 )
 
 data class NearbyNetwork(
@@ -95,14 +118,14 @@ data class NearbyNetwork(
     val channelWidthMhz: Int,
     val security: String,
     val isCurrent: Boolean = false,
-    val isLive: Boolean = false
+    val isLive: Boolean = true
 )
 
 data class ChannelScore(
     val channel: Int,
     val band: WifiBand,
-    val congestionPercent: Int, // 0 clean .. 100 saturated
-    val ratingStars: Int, // 1..5
+    val congestionPercent: Int,
+    val ratingStars: Int,
     val overlappingNetworks: Int,
     val isRecommended: Boolean = false
 )
@@ -135,12 +158,13 @@ data class NetworkDevice(
     val isBlocked: Boolean = false,
     val isGuest: Boolean = false,
     val isCurrentDevice: Boolean = false,
-    val isDiscoveredLive: Boolean = false,
-    val signalDbm: Int = -55,
-    val band: WifiBand = WifiBand.BAND_5,
+    val isDiscoveredLive: Boolean = true,
+    val discoveredVia: String = "LAN",
+    val signalDbm: Int? = null,
+    val band: WifiBand? = null,
     val downloadMbpsNow: Float = 0f,
     val uploadMbpsNow: Float = 0f,
-    val downloadLimitMbps: Int? = null, // null = unlimited
+    val downloadLimitMbps: Int? = null,
     val uploadLimitMbps: Int? = null,
     val pausedUntilEpochMs: Long? = null,
     val totalTodayMb: Int = 0
@@ -157,10 +181,10 @@ data class NetworkDevice(
 
 @Serializable
 data class RouterWifiConfig(
-    val ssid: String = "WavePulse-Home",
-    val password: String = "PulseMesh2026!",
+    val ssid: String = "",
+    val password: String = "",
     val security: String = "WPA3-SAE / WPA2",
-    val bandSteering: Boolean = true,
+    val bandSteering: Boolean = false,
     val channel24: Int = 11,
     val channel5: Int = 36,
     val channelWidth5Mhz: Int = 80,
@@ -169,8 +193,8 @@ data class RouterWifiConfig(
     val dnsSecondary: String = "8.8.8.8",
     val txPowerPercent: Int = 100,
     val guestEnabled: Boolean = false,
-    val guestSsid: String = "WavePulse-Guest",
-    val guestPassword: String = "WelcomeGuest26",
+    val guestSsid: String = "",
+    val guestPassword: String = "",
     val guestIsolated: Boolean = true,
     val guestLimitMbps: Int = 25,
     val wmmEnabled: Boolean = true,
@@ -186,17 +210,17 @@ data class ParentalSchedule(
     val startMinute: Int,
     val endHour: Int,
     val endMinute: Int,
-    val daysOfWeek: Set<Int> = setOf(1, 2, 3, 4, 5, 6, 7), // 1=Mon..7=Sun
+    val daysOfWeek: Set<Int> = setOf(1, 2, 3, 4, 5, 6, 7),
     val enabled: Boolean = true
 )
 
 @Serializable
 data class RouterProfile(
-    val mode: RouterAdapterMode = RouterAdapterMode.DEMO,
-    val host: String = "192.168.1.1",
+    val mode: RouterAdapterMode = RouterAdapterMode.NONE,
+    val host: String = "",
     val username: String = "root",
     val apiToken: String = "",
-    val customBaseUrl: String = "http://192.168.1.1:8080/api"
+    val customBaseUrl: String = ""
 )
 
 @Serializable
@@ -208,19 +232,19 @@ data class SpeedTestResult(
     val pingMs: Float,
     val jitterMs: Float,
     val packetLossPercent: Float,
-    val serverLabel: String,
-    val isSimulated: Boolean
+    val serverLabel: String
 )
 
 data class SpeedTestLiveState(
     val running: Boolean = false,
-    val phase: String = "Idle",
+    val phase: String = "Ready",
     val progress: Float = 0f,
     val currentMbps: Float = 0f,
     val downloadMbps: Float = 0f,
     val uploadMbps: Float = 0f,
     val pingMs: Float = 0f,
     val jitterMs: Float = 0f,
+    val error: String? = null,
     val samples: List<Float> = emptyList()
 )
 
@@ -235,7 +259,7 @@ data class OutageEvent(
 
 data class PingSample(
     val timestampMs: Long,
-    val rttMs: Float?, // null = timeout/loss
+    val rttMs: Float?,
     val target: String
 )
 
@@ -279,26 +303,27 @@ data class AppPreferences(
 data class WavePulseUiState(
     val activeTab: AppTab = AppTab.PULSE,
     val preferences: AppPreferences = AppPreferences(),
-    val hasWifiPermissions: Boolean = false,
-    val dataSourceBadge: DataSourceBadge = DataSourceBadge.DEMO,
+    val readiness: WifiReadiness = WifiReadiness(),
+    val dataSourceBadge: DataSourceBadge = DataSourceBadge.OFFLINE,
     val wifiInfo: ConnectedWifiInfo? = null,
     val healthReport: HealthReport? = null,
     val healthHistory: List<Int> = emptyList(),
     val rssiHistory: List<Int> = emptyList(),
     val nearbyNetworks: List<NearbyNetwork> = emptyList(),
+    val scanNotice: String? = null,
     val channelScores24: List<ChannelScore> = emptyList(),
     val channelScores5: List<ChannelScore> = emptyList(),
     val devices: List<NetworkDevice> = emptyList(),
     val routerConfig: RouterWifiConfig = RouterWifiConfig(),
     val routerStatusMessage: String? = null,
-    val routerConnected: Boolean = true,
+    val routerConnected: Boolean = false,
     val isScanning: Boolean = false,
     val scanProgressLabel: String = "",
     val speedTest: SpeedTestLiveState = SpeedTestLiveState(),
     val pingTarget: String = "1.1.1.1",
     val pingRunning: Boolean = false,
     val pingSamples: List<PingSample> = emptyList(),
-    val portScanTarget: String = "192.168.1.1",
+    val portScanTarget: String = "",
     val portScanRunning: Boolean = false,
     val portScanResults: List<PortScanResult> = emptyList(),
     val dnsQuery: String = "one.one.one.one",

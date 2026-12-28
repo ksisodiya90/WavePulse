@@ -104,9 +104,23 @@ fun ToolsScreen(
     ) {
         // 1. Speed Test Hero Card
         item {
-            SectionHeader("Speed & Throughput", "Live HTTP probe with offline simulation fallback")
+            SectionHeader("Speed & Throughput", "Real Cloudflare HTTPS download & upload test")
             Spacer(Modifier.height(6.dp))
             ExpressiveCard(cornerRadius = 32.dp) {
+                if (!speed.error.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = waveColors.badContainer,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                    ) {
+                        Text(
+                            text = speed.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = waveColors.bad,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally

@@ -1,6 +1,7 @@
 package app.wavepulse.wifi.ui
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.wavepulse.wifi.WavePulseApp
@@ -16,12 +17,11 @@ import app.wavepulse.wifi.model.NetworkDevice
 import app.wavepulse.wifi.model.OutageEvent
 import app.wavepulse.wifi.model.ParentalSchedule
 import app.wavepulse.wifi.model.PingSample
-import app.wavepulse.wifi.model.RouterAdapterMode
 import app.wavepulse.wifi.model.RouterProfile
 import app.wavepulse.wifi.model.RouterWifiConfig
-import app.wavepulse.wifi.model.SavedWifiProfile
 import app.wavepulse.wifi.model.ThemeMode
 import app.wavepulse.wifi.model.WavePulseUiState
+import app.wavepulse.wifi.model.WifiBand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,6 +47,8 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
     private var speedTestJob: Job? = null
     private var activeOutageStartMs: Long? = null
     private var lastDiscoveredLan: List<NetworkDevice> = emptyList()
+    private var cachedGatewayIp: String? = null
+    private var cachedGatewayBanner: String? = null
 
     init {
         viewModelScope.launch {
@@ -60,6 +62,12 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 repo.adapterFor(prefs.routerProfile)
             }
         }
+        // Subscribe to real ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO)
+        viewModelScope.launch {
+            repo.wifiMonitor.observeConnectedWifi().collect {
+                pollSnapshot()
+            }
+        }
         startLiveTelemetryLoop()
         refreshAll(userInitiated = false)
     }
@@ -69,72 +77,110 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
         telemetryJob = viewModelScope.launch {
             while (isActive) {
                 pollSnapshot()
-                delay(2800)
+                delay(2500)
             }
         }
     }
 
     private suspend fun pollSnapshot() {
         val currentState = _uiState.value
-        val hasPerm = repo.wifiMonitor.hasScanPermissions()
+        val readiness = repo.wifiMonitor.checkReadiness()
         val adapter = repo.adapterFor(currentState.preferences.routerProfile)
 
         val wifiInfo = withContext(Dispatchers.IO) {
-            repo.wifiMonitor.readConnectedWifi(fallbackSsid = currentState.routerConfig.ssid)
+            repo.wifiMonitor.readConnectedWifi(gatewayBanner = cachedGatewayBanner)
         }
-        val clientsResult = adapter.fetchClients()
-        val mergedDevices = when (clientsResult) {
-            is AdapterResult.Success -> mergeDevices(
-                clientsResult.data,
-                lastDiscoveredLan,
-                currentState.preferences.customNicknames
+
+        // Probe real router web banner once per gateway IP
+        if (wifiInfo != null && wifiInfo.gatewayIp != cachedGatewayIp &&
+            NetworkFormatters.isValidIpv4(wifiInfo.gatewayIp)
+        ) {
+            cachedGatewayIp = wifiInfo.gatewayIp
+            viewModelScope.launch {
+                val banner = repo.lanScanner.probeGatewayBanner(wifiInfo.gatewayIp)
+                if (!banner.isNullOrBlank()) {
+                    cachedGatewayBanner = banner
+                    _uiState.update { st ->
+                        st.copy(wifiInfo = st.wifiInfo?.copy(gatewayBanner = banner))
+                    }
+                }
+            }
+        }
+
+        // Seed self phone device if we haven't scanned LAN yet so Devices always shows real local IP
+        val baseLan = if (lastDiscoveredLan.isEmpty() && wifiInfo != null &&
+            NetworkFormatters.isValidIpv4(wifiInfo.localIp)
+        ) {
+            listOf(
+                NetworkDevice(
+                    id = "self-${wifiInfo.localIp}",
+                    mac = "",
+                    ip = wifiInfo.localIp,
+                    name = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
+                    vendor = Build.MANUFACTURER,
+                    category = DeviceCategory.PHONE,
+                    isCurrentDevice = true,
+                    isDiscoveredLive = true,
+                    discoveredVia = "This Phone",
+                    signalDbm = wifiInfo.rssiDbm,
+                    band = wifiInfo.band
+                )
             )
-            is AdapterResult.Failure -> mergeDevices(
-                currentState.devices,
-                lastDiscoveredLan,
-                currentState.preferences.customNicknames
-            )
+        } else lastDiscoveredLan
+
+        val routerClients = if (adapter.isConfigured) {
+            (adapter.fetchClients() as? AdapterResult.Success)?.data.orEmpty()
+        } else emptyList()
+        val routerOnline = adapter.isConfigured && routerClients.isNotEmpty()
+
+        val mergedDevices = mergeDevices(
+            routerClients,
+            baseLan,
+            currentState.preferences.customNicknames
+        ).map { d ->
+            if (d.isCurrentDevice && wifiInfo != null) {
+                d.copy(signalDbm = wifiInfo.rssiDbm, band = wifiInfo.band, ip = wifiInfo.localIp)
+            } else d
         }
 
         val badge = when {
-            wifiInfo.isLiveFromOs && !adapter.isSimulated -> DataSourceBadge.LIVE
-            wifiInfo.isLiveFromOs || lastDiscoveredLan.isNotEmpty() -> DataSourceBadge.HYBRID
-            else -> DataSourceBadge.DEMO
+            wifiInfo == null -> DataSourceBadge.OFFLINE
+            routerOnline -> DataSourceBadge.ROUTER
+            wifiInfo.ssidRedacted || !readiness.canReadSsidAndScan -> DataSourceBadge.LIMITED
+            else -> DataSourceBadge.LIVE
         }
 
-        val ch24 = if (currentState.channelScores24.isEmpty()) {
-            val nets = withContext(Dispatchers.IO) { repo.wifiMonitor.scanNearbyNetworks(wifiInfo) }
-            ChannelAnalyzer.analyze24Ghz(nets)
-        } else currentState.channelScores24
-
-        val ch5 = if (currentState.channelScores5.isEmpty()) {
-            val nets = withContext(Dispatchers.IO) { repo.wifiMonitor.scanNearbyNetworks(wifiInfo) }
-            ChannelAnalyzer.analyze5Ghz(nets)
-        } else currentState.channelScores5
-
         val pingStats = computePingStats(currentState.pingSamples)
-        val health = HealthScoreCalculator.evaluate(
-            wifiInfo = wifiInfo,
-            latencyMs = pingStats.first ?: currentState.preferences.speedHistory.firstOrNull()?.pingMs,
-            jitterMs = pingStats.second ?: currentState.preferences.speedHistory.firstOrNull()?.jitterMs,
-            packetLossPercent = pingStats.third,
-            channelScores = ch24 + ch5
-        )
+        val health = wifiInfo?.let { info ->
+            HealthScoreCalculator.evaluate(
+                wifiInfo = info,
+                latencyMs = pingStats.first ?: currentState.preferences.speedHistory.firstOrNull()?.pingMs,
+                jitterMs = pingStats.second ?: currentState.preferences.speedHistory.firstOrNull()?.jitterMs,
+                packetLossPercent = pingStats.third,
+                channelScores = currentState.channelScores24 + currentState.channelScores5
+            )
+        }
 
         _uiState.update { state ->
-            val newHealthHist = (state.healthHistory + health.overallScore).takeLast(18)
-            val newRssiHist = (state.rssiHistory + wifiInfo.rssiDbm).takeLast(24)
+            val newHealthHist = if (health != null) {
+                (state.healthHistory + health.overallScore).takeLast(18)
+            } else state.healthHistory
+            val newRssiHist = if (wifiInfo != null) {
+                (state.rssiHistory + wifiInfo.rssiDbm).takeLast(24)
+            } else state.rssiHistory
+
             state.copy(
-                hasWifiPermissions = hasPerm,
+                readiness = readiness,
                 dataSourceBadge = badge,
                 wifiInfo = wifiInfo,
                 healthReport = health,
                 healthHistory = newHealthHist,
                 rssiHistory = newRssiHist,
                 devices = mergedDevices,
-                channelScores24 = ch24,
-                channelScores5 = ch5,
-                routerConnected = clientsResult is AdapterResult.Success
+                portScanTarget = state.portScanTarget.ifBlank {
+                    wifiInfo?.gatewayIp?.takeIf { NetworkFormatters.isValidIpv4(it) }.orEmpty()
+                },
+                routerConnected = routerOnline
             )
         }
     }
@@ -144,82 +190,101 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun onPermissionsChanged() {
+        cachedGatewayIp = null
         refreshAll(userInitiated = true)
     }
 
     fun refreshAll(userInitiated: Boolean = true) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, scanProgressLabel = "Refreshing Wi-Fi & airwaves…") }
+            _uiState.update { it.copy(isScanning = true, scanProgressLabel = "Reading Wi-Fi & scanning channels…") }
             val profile = _uiState.value.preferences.routerProfile
             val adapter = repo.adapterFor(profile)
+
             val wifiInfo = withContext(Dispatchers.IO) {
-                repo.wifiMonitor.readConnectedWifi(fallbackSsid = _uiState.value.routerConfig.ssid)
+                repo.wifiMonitor.readConnectedWifi(gatewayBanner = cachedGatewayBanner)
             }
-            val nearby = withContext(Dispatchers.IO) { repo.wifiMonitor.scanNearbyNetworks(wifiInfo) }
-            val ch24 = ChannelAnalyzer.analyze24Ghz(nearby)
-            val ch5 = ChannelAnalyzer.analyze5Ghz(nearby)
-            val cfgResult = adapter.fetchWifiConfig()
-            val cfg = (cfgResult as? AdapterResult.Success)?.data ?: _uiState.value.routerConfig
-
-            val clientsRes = adapter.fetchClients()
-            val statusMsg = when (clientsRes) {
-                is AdapterResult.Success -> adapter.displayName + " connected"
-                is AdapterResult.Failure -> clientsRes.reason
+            val (nearby, scanNotice) = withContext(Dispatchers.IO) {
+                repo.wifiMonitor.scanNearbyNetworks(wifiInfo?.bssid)
             }
-            val clients = (clientsRes as? AdapterResult.Success)?.data ?: _uiState.value.devices
+            val ch24 = if (nearby.isNotEmpty()) ChannelAnalyzer.analyze24Ghz(nearby) else emptyList()
+            val ch5 = if (nearby.isNotEmpty()) ChannelAnalyzer.analyze5Ghz(nearby) else emptyList()
 
-            val health = HealthScoreCalculator.evaluate(
-                wifiInfo = wifiInfo,
-                latencyMs = computePingStats(_uiState.value.pingSamples).first
-                    ?: _uiState.value.preferences.speedHistory.firstOrNull()?.pingMs,
-                jitterMs = computePingStats(_uiState.value.pingSamples).second
-                    ?: _uiState.value.preferences.speedHistory.firstOrNull()?.jitterMs,
-                packetLossPercent = computePingStats(_uiState.value.pingSamples).third,
-                channelScores = ch24 + ch5
-            )
+            val routerStatusMsg: String?
+            val routerConfig: RouterWifiConfig
+            val routerOk: Boolean
+            if (adapter.isConfigured) {
+                val test = adapter.testConnection()
+                routerOk = test is AdapterResult.Success
+                routerStatusMsg = when (test) {
+                    is AdapterResult.Success -> test.data
+                    is AdapterResult.Failure -> test.reason
+                }
+                val fetchedCfg = (adapter.fetchWifiConfig() as? AdapterResult.Success)?.data
+                routerConfig = fetchedCfg ?: RouterWifiConfig(
+                    ssid = wifiInfo?.ssid?.takeUnless { wifiInfo.ssidRedacted }.orEmpty(),
+                    security = wifiInfo?.security.orEmpty()
+                )
+            } else {
+                routerOk = false
+                routerStatusMsg = "Not linked — diagnostics & LAN discovery active"
+                routerConfig = _uiState.value.routerConfig.copy(
+                    ssid = wifiInfo?.ssid?.takeUnless { wifiInfo.ssidRedacted }.orEmpty(),
+                    security = wifiInfo?.security.orEmpty()
+                )
+            }
 
             _uiState.update { state ->
                 state.copy(
-                    hasWifiPermissions = repo.wifiMonitor.hasScanPermissions(),
+                    readiness = repo.wifiMonitor.checkReadiness(),
                     wifiInfo = wifiInfo,
                     nearbyNetworks = nearby,
+                    scanNotice = scanNotice,
                     channelScores24 = ch24,
                     channelScores5 = ch5,
-                    healthReport = health,
-                    healthHistory = (state.healthHistory + health.overallScore).takeLast(18),
-                    rssiHistory = (state.rssiHistory + wifiInfo.rssiDbm).takeLast(24),
-                    devices = mergeDevices(clients, lastDiscoveredLan, state.preferences.customNicknames),
-                    routerConfig = cfg,
-                    routerConnected = clientsRes is AdapterResult.Success,
-                    routerStatusMessage = statusMsg,
-                    portScanTarget = wifiInfo.gatewayIp,
+                    routerConfig = routerConfig,
+                    routerConnected = routerOk,
+                    routerStatusMessage = routerStatusMsg,
                     isScanning = false,
                     scanProgressLabel = "",
-                    toastMessage = if (userInitiated) "Refreshed · ${nearby.size} APs found" else state.toastMessage
+                    toastMessage = when {
+                        !userInitiated -> state.toastMessage
+                        wifiInfo == null -> "Not connected to Wi-Fi"
+                        nearby.isNotEmpty() -> "Refreshed · ${nearby.size} live APs found"
+                        scanNotice != null -> scanNotice
+                        else -> "Live Wi-Fi updated"
+                    }
                 )
             }
+            pollSnapshot()
         }
     }
 
     fun runLanDiscovery() {
-        val info = _uiState.value.wifiInfo ?: return
+        val info = _uiState.value.wifiInfo
+        if (info == null || !NetworkFormatters.isValidIpv4(info.localIp)) {
+            showToast("Connect to a Wi-Fi network first to scan your LAN")
+            return
+        }
         viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, scanProgressLabel = "Scanning local subnet…") }
-            val found = repo.lanScanner.discoverLanHosts(info.localIp, info.gatewayIp)
+            _uiState.update { it.copy(isScanning = true, scanProgressLabel = "Scanning mDNS, UPnP & subnet…") }
+            val found = repo.lanScanner.discoverLanHosts(
+                context = repo.appContext,
+                localIp = info.localIp,
+                gatewayIp = info.gatewayIp
+            ) { msg ->
+                _uiState.update { it.copy(scanProgressLabel = msg) }
+            }
             lastDiscoveredLan = found
             val adapter = repo.currentAdapter()
-            val adapterClients = (adapter.fetchClients() as? AdapterResult.Success)?.data ?: _uiState.value.devices
+            val routerClients = if (adapter.isConfigured) {
+                (adapter.fetchClients() as? AdapterResult.Success)?.data.orEmpty()
+            } else emptyList()
             _uiState.update { state ->
                 state.copy(
                     isScanning = false,
                     scanProgressLabel = "",
-                    devices = mergeDevices(adapterClients, found, state.preferences.customNicknames),
-                    dataSourceBadge = if (found.isNotEmpty()) DataSourceBadge.HYBRID else state.dataSourceBadge,
-                    toastMessage = if (found.isNotEmpty()) {
-                        "Discovered ${found.size} live host(s) on LAN"
-                    } else {
-                        "Subnet scan finished — no extra live hosts responded"
-                    }
+                    devices = mergeDevices(routerClients, found, state.preferences.customNicknames),
+                    toastMessage = "Found ${found.size} live device(s) on ${info.ssid}"
                 )
             }
         }
@@ -231,15 +296,8 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             val targetBlocked = !device.isBlocked
             when (val res = adapter.setDeviceBlocked(device.mac, targetBlocked)) {
                 is AdapterResult.Success -> {
-                    val refreshed = (adapter.fetchClients() as? AdapterResult.Success)?.data
-                    _uiState.update { state ->
-                        val list = refreshed?.let { mergeDevices(it, lastDiscoveredLan, state.preferences.customNicknames) }
-                            ?: state.devices.map { if (it.mac == device.mac) it.copy(isBlocked = targetBlocked) else it }
-                        state.copy(
-                            devices = list,
-                            toastMessage = if (targetBlocked) "Blocked ${device.displayName}" else "Allowed ${device.displayName}"
-                        )
-                    }
+                    pollSnapshot()
+                    showToast(if (targetBlocked) "Blocked ${device.displayName}" else "Allowed ${device.displayName}")
                 }
                 is AdapterResult.Failure -> showToast(res.reason)
             }
@@ -259,13 +317,8 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             val adapter = repo.currentAdapter()
             when (val res = adapter.addAllowedDevice(name, mac, category, isGuest)) {
                 is AdapterResult.Success -> {
-                    val clients = (adapter.fetchClients() as? AdapterResult.Success)?.data ?: (_uiState.value.devices + res.data)
-                    _uiState.update { state ->
-                        state.copy(
-                            devices = mergeDevices(clients, lastDiscoveredLan, state.preferences.customNicknames),
-                            toastMessage = res.note ?: "Added ${res.data.name}"
-                        )
-                    }
+                    pollSnapshot()
+                    showToast(res.note ?: "Added ${res.data.name}")
                 }
                 is AdapterResult.Failure -> showToast(res.reason)
             }
@@ -277,14 +330,8 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             val adapter = repo.currentAdapter()
             when (val res = adapter.removeDevice(device.mac)) {
                 is AdapterResult.Success -> {
-                    val clients = (adapter.fetchClients() as? AdapterResult.Success)?.data
-                    _uiState.update { state ->
-                        state.copy(
-                            devices = clients?.let { mergeDevices(it, lastDiscoveredLan, state.preferences.customNicknames) }
-                                ?: state.devices.filterNot { it.mac.equals(device.mac, true) },
-                            toastMessage = "Removed ${device.displayName}"
-                        )
-                    }
+                    pollSnapshot()
+                    showToast("Removed ${device.displayName}")
                 }
                 is AdapterResult.Failure -> showToast(res.reason)
             }
@@ -296,17 +343,8 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             val adapter = repo.currentAdapter()
             when (val res = adapter.setBandwidthLimit(device.mac, downMbps, upMbps)) {
                 is AdapterResult.Success -> {
-                    val clients = (adapter.fetchClients() as? AdapterResult.Success)?.data
-                    _uiState.update { state ->
-                        val updated = clients?.let { mergeDevices(it, lastDiscoveredLan, state.preferences.customNicknames) }
-                            ?: state.devices.map {
-                                if (it.mac == device.mac) it.copy(downloadLimitMbps = downMbps, uploadLimitMbps = upMbps) else it
-                            }
-                        state.copy(
-                            devices = updated,
-                            toastMessage = "${device.displayName}: ↓ ${NetworkFormatters.formatSpeedLimit(downMbps)} · ↑ ${NetworkFormatters.formatSpeedLimit(upMbps)}"
-                        )
-                    }
+                    pollSnapshot()
+                    showToast("${device.displayName}: ↓ ${NetworkFormatters.formatSpeedLimit(downMbps)} · ↑ ${NetworkFormatters.formatSpeedLimit(upMbps)}")
                 }
                 is AdapterResult.Failure -> showToast(res.reason)
             }
@@ -318,14 +356,8 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             val adapter = repo.currentAdapter()
             when (val res = adapter.pauseDevice(device.mac, minutes)) {
                 is AdapterResult.Success -> {
-                    val clients = (adapter.fetchClients() as? AdapterResult.Success)?.data
-                    _uiState.update { state ->
-                        state.copy(
-                            devices = clients?.let { mergeDevices(it, lastDiscoveredLan, state.preferences.customNicknames) }
-                                ?: state.devices,
-                            toastMessage = if (minutes == null) "Resumed ${device.displayName}" else "Paused ${device.displayName} for ${minutes}m"
-                        )
-                    }
+                    pollSnapshot()
+                    showToast(if (minutes == null) "Resumed ${device.displayName}" else "Paused ${device.displayName} for ${minutes}m")
                 }
                 is AdapterResult.Failure -> showToast(res.reason)
             }
@@ -333,13 +365,14 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun renameDevice(device: NetworkDevice, nickname: String) {
+        val key = device.mac.ifBlank { device.ip }
         viewModelScope.launch {
             repo.prefs.update { prefs ->
                 val map = prefs.customNicknames.toMutableMap()
-                if (nickname.isBlank()) map.remove(device.mac) else map[device.mac] = nickname.trim()
+                if (nickname.isBlank()) map.remove(key) else map[key] = nickname.trim()
                 prefs.copy(customNicknames = map)
             }
-            showToast("Updated name for ${device.mac}")
+            showToast("Saved nickname for ${device.ip}")
         }
     }
 
@@ -363,7 +396,9 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     repo.prefs.update { prefs ->
                         prefs.copy(speedHistory = (listOf(completed) + prefs.speedHistory).take(20))
                     }
-                    showToast("Speed test done: ↓ ${NetworkFormatters.formatMbps(completed.downloadMbps)}")
+                    showToast("Speed test: ↓ ${NetworkFormatters.formatMbps(completed.downloadMbps)} · ↑ ${NetworkFormatters.formatMbps(completed.uploadMbps)}")
+                } else if (live.error != null) {
+                    showToast(live.error)
                 }
             }
         }
@@ -383,7 +418,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
         pingJob = viewModelScope.launch {
             while (isActive) {
                 val target = _uiState.value.pingTarget.trim().ifBlank { "1.1.1.1" }
-                val rtt = repo.lanScanner.pingOnce(target, isDemoFallbackAllowed = true)
+                val rtt = repo.lanScanner.pingOnce(target)
                 val now = System.currentTimeMillis()
                 val sample = PingSample(now, rtt, target)
                 if (rtt == null) {
@@ -396,7 +431,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                         timestampMs = now,
                         durationSec = durSec,
                         target = target,
-                        note = "Auto-detected ping timeout burst"
+                        note = "Ping timeout detected"
                     )
                     repo.prefs.update { prefs ->
                         prefs.copy(outageLog = (listOf(ev) + prefs.outageLog).take(30))
@@ -465,20 +500,6 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                             toastMessage = res.note ?: "Wi-Fi settings updated"
                         )
                     }
-                    // Also keep primary saved Wi-Fi profile in sync for QR sharing
-                    repo.prefs.update { prefs ->
-                        val updatedProfiles = prefs.savedWifiProfiles.toMutableList()
-                        val homeIdx = updatedProfiles.indexOfFirst { it.id == "prof-home" }
-                        val homeProf = SavedWifiProfile(
-                            id = "prof-home",
-                            ssid = config.ssid,
-                            password = config.password,
-                            security = config.security,
-                            hidden = config.hiddenSsid
-                        )
-                        if (homeIdx >= 0) updatedProfiles[homeIdx] = homeProf else updatedProfiles.add(0, homeProf)
-                        prefs.copy(savedWifiProfiles = updatedProfiles)
-                    }
                 }
                 is AdapterResult.Failure -> showToast(res.reason)
             }
@@ -494,13 +515,9 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun applyRecommendedChannel(band: app.wavepulse.wifi.model.WifiBand, channel: Int) {
+    fun applyRecommendedChannel(band: WifiBand, channel: Int) {
         val current = _uiState.value.routerConfig
-        val next = if (band == app.wavepulse.wifi.model.WifiBand.BAND_2_4) {
-            current.copy(channel24 = channel)
-        } else {
-            current.copy(channel5 = channel)
-        }
+        val next = if (band == WifiBand.BAND_2_4) current.copy(channel24 = channel) else current.copy(channel5 = channel)
         applyRouterConfig(next)
     }
 
@@ -516,64 +533,47 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun addSchedule(schedule: ParentalSchedule) {
         viewModelScope.launch {
-            repo.prefs.update { prefs ->
-                prefs.copy(schedules = listOf(schedule) + prefs.schedules)
-            }
+            repo.prefs.update { prefs -> prefs.copy(schedules = listOf(schedule) + prefs.schedules) }
             showToast("Saved schedule: ${schedule.label}")
         }
     }
 
     fun deleteSchedule(id: String) {
         viewModelScope.launch {
-            repo.prefs.update { prefs ->
-                prefs.copy(schedules = prefs.schedules.filterNot { it.id == id })
-            }
+            repo.prefs.update { prefs -> prefs.copy(schedules = prefs.schedules.filterNot { it.id == id }) }
             showToast("Deleted schedule")
         }
     }
 
     fun updateThemeMode(mode: ThemeMode) {
-        viewModelScope.launch {
-            repo.prefs.update { it.copy(themeMode = mode) }
-        }
+        viewModelScope.launch { repo.prefs.update { it.copy(themeMode = mode) } }
     }
 
     fun updateDynamicColor(enabled: Boolean) {
-        viewModelScope.launch {
-            repo.prefs.update { it.copy(dynamicColor = enabled) }
-        }
+        viewModelScope.launch { repo.prefs.update { it.copy(dynamicColor = enabled) } }
     }
 
     fun updateHapticIntensity(intensity: HapticIntensity) {
-        viewModelScope.launch {
-            repo.prefs.update { it.copy(hapticIntensity = intensity) }
-        }
+        viewModelScope.launch { repo.prefs.update { it.copy(hapticIntensity = intensity) } }
     }
 
     fun saveRouterProfile(profile: RouterProfile) {
         viewModelScope.launch {
             repo.prefs.update { it.copy(routerProfile = profile) }
             val adapter = repo.adapterFor(profile)
-            val testRes = adapter.testConnection()
-            _uiState.update {
-                it.copy(
-                    routerConnected = testRes is AdapterResult.Success,
-                    routerStatusMessage = when (testRes) {
-                        is AdapterResult.Success -> testRes.data
-                        is AdapterResult.Failure -> testRes.reason
-                    },
-                    toastMessage = when (testRes) {
-                        is AdapterResult.Success -> testRes.data
-                        is AdapterResult.Failure -> testRes.reason
+            if (!adapter.isConfigured) {
+                showToast("Local diagnostics mode — no router API linked")
+            } else {
+                val res = adapter.testConnection()
+                showToast(
+                    when (res) {
+                        is AdapterResult.Success -> res.data
+                        is AdapterResult.Failure -> res.reason
                     }
                 )
             }
             refreshAll(userInitiated = false)
         }
-    }
-
-    fun switchAdapterModeQuick(mode: RouterAdapterMode) {
-        saveRouterProfile(_uiState.value.preferences.routerProfile.copy(mode = mode))
     }
 
     fun showExternalMessage(message: String) {
@@ -593,20 +593,29 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
         lanDevices: List<NetworkDevice>,
         nicknames: Map<String, String>
     ): List<NetworkDevice> {
-        val byKey = linkedMapOf<String, NetworkDevice>()
+        val byIp = linkedMapOf<String, NetworkDevice>()
         adapterDevices.forEach { d ->
-            byKey[d.ip.ifBlank { d.mac }] = d.copy(customNickname = nicknames[d.mac])
+            val key = d.ip.ifBlank { d.mac }
+            byIp[key] = d.copy(customNickname = nicknames[d.mac.ifBlank { d.ip }])
         }
         lanDevices.forEach { lan ->
-            if (!byKey.containsKey(lan.ip)) {
-                byKey[lan.ip] = lan.copy(customNickname = nicknames[lan.mac])
+            val key = lan.ip.ifBlank { lan.mac }
+            val existing = byIp[key]
+            if (existing == null) {
+                byIp[key] = lan.copy(customNickname = nicknames[lan.mac.ifBlank { lan.ip }])
+            } else {
+                byIp[key] = existing.copy(
+                    discoveredVia = (existing.discoveredVia.split(" · ") + lan.discoveredVia.split(" · "))
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · "),
+                    customNickname = nicknames[existing.mac.ifBlank { existing.ip }]
+                )
             }
         }
-        return byKey.values.toList()
+        return byIp.values.toList()
     }
 
     private fun applyNicknames(devices: List<NetworkDevice>, nicknames: Map<String, String>): List<NetworkDevice> =
-        devices.map { it.copy(customNickname = nicknames[it.mac]) }
+        devices.map { it.copy(customNickname = nicknames[it.mac.ifBlank { it.ip }]) }
 
     private fun computePingStats(samples: List<PingSample>): Triple<Float?, Float?, Float?> {
         if (samples.isEmpty()) return Triple(null, null, null)

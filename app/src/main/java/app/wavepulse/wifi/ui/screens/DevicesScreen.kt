@@ -425,7 +425,11 @@ private fun DeviceRowCard(
                     }
                 }
                 Text(
-                    text = "${device.ip} · ${device.vendor} · ${device.band.label}",
+                    text = buildString {
+                        append(device.ip)
+                        if (device.vendor.isNotBlank()) append(" · ${device.vendor}")
+                        device.band?.let { append(" · ${it.label}") }
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -433,18 +437,23 @@ private fun DeviceRowCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "↓ ${NetworkFormatters.formatMbps(device.downloadMbpsNow)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = waveColors.chartDownload,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "↑ ${NetworkFormatters.formatMbps(device.uploadMbpsNow)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = waveColors.chartUpload,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (device.discoveredVia.isNotBlank()) {
+                        StatusChip(device.discoveredVia, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (device.downloadMbpsNow > 0f || device.uploadMbpsNow > 0f) {
+                        Text(
+                            text = "↓ ${NetworkFormatters.formatMbps(device.downloadMbpsNow)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = waveColors.chartDownload,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "↑ ${NetworkFormatters.formatMbps(device.uploadMbpsNow)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = waveColors.chartUpload,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     if (device.hasSpeedLimit) {
                         StatusChip(
                             "CAP ${device.downloadLimitMbps ?: "∞"}/${device.uploadLimitMbps ?: "∞"}",
@@ -535,13 +544,19 @@ private fun DeviceControlSheet(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(device.displayName, style = MaterialTheme.typography.titleLarge)
-                    Text("${device.ip} · ${device.mac}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "${device.ip} · ${device.mac.ifBlank { "MAC hidden by Android" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                StatusChip(
-                    "${device.signalDbm} dBm",
-                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                    MaterialTheme.colorScheme.onSurface
-                )
+                device.signalDbm?.let { rssi ->
+                    StatusChip(
+                        "$rssi dBm",
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
 
             // Per-device speed limit controls
