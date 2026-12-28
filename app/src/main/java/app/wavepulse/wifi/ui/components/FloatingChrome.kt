@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Devices
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -49,10 +51,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,9 +72,8 @@ import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.theme.LocalWaveColors
 
 /**
- * Simplified, high-contrast Floating Top Bar:
- * [Wi-Fi icon] [Network Name + Band/Signal] [Status Pill] [Refresh Pill]
- * Theme switching lives cleanly in Settings so the top bar stays spacious and readable.
+ * Material 3 Expressive Floating Top Bar with Settings integrated cleanly in the bar:
+ * [Wi-Fi Cookie Icon] [SSID + Status dot/subtitle] [Refresh Morph Pill] [Settings Morph Pill]
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -79,14 +83,17 @@ fun FloatingTopBar(
     badge: DataSourceBadge,
     isScanning: Boolean,
     scrolled: Boolean,
+    settingsOpen: Boolean = false,
     visible: Boolean = true,
-    onBadgeClick: () -> Unit,
     onRefreshClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val waveColors = LocalWaveColors.current
     val haptics = LocalWaveHaptics.current
     val motion = MaterialTheme.motionScheme
+
+    var refreshTurns by remember { mutableFloatStateOf(0f) }
 
     val hideProgress by animateFloatAsState(
         targetValue = if (visible) 0f else 1f,
@@ -103,14 +110,19 @@ fun FloatingTopBar(
         animationSpec = motion.fastSpatialSpec(),
         label = "topBarPad"
     )
+    val refreshAngle by animateFloatAsState(
+        targetValue = refreshTurns,
+        animationSpec = motion.slowSpatialSpec(),
+        label = "refreshSpin"
+    )
+    val settingsAngle by animateFloatAsState(
+        targetValue = if (settingsOpen) 60f else 0f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "settingsSpin"
+    )
 
-    val badgeContainer = when (badge) {
-        DataSourceBadge.LIVE, DataSourceBadge.ROUTER -> waveColors.goodContainer
-        DataSourceBadge.LIMITED -> waveColors.warnContainer
-        DataSourceBadge.OFFLINE -> waveColors.badContainer
-    }
-    val badgeContent = when (badge) {
-        DataSourceBadge.LIVE, DataSourceBadge.ROUTER -> waveColors.onGoodContainer
+    val dotColor = when (badge) {
+        DataSourceBadge.LIVE, DataSourceBadge.ROUTER -> waveColors.good
         DataSourceBadge.LIMITED -> waveColors.warn
         DataSourceBadge.OFFLINE -> waveColors.bad
     }
@@ -119,7 +131,7 @@ fun FloatingTopBar(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                translationY = -hideProgress * (size.height + 32f)
+                translationY = -hideProgress * (size.height + 36f)
                 alpha = (1f - hideProgress * 1.1f).coerceIn(0f, 1f)
             }
             .statusBarsPadding()
@@ -158,36 +170,14 @@ fun FloatingTopBar(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ssid,
+                        text = if (settingsOpen) "Settings" else ssid,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                Surface(
-                    shape = CircleShape,
-                    color = badgeContainer,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable {
-                            haptics.tap()
-                            onBadgeClick()
-                        }
-                ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
@@ -195,47 +185,116 @@ fun FloatingTopBar(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(badgeContent)
+                                .background(dotColor)
                         )
                         Text(
-                            text = badge.label,
+                            text = if (settingsOpen) "Tap Settings again to close" else "${badge.label} · $subtitle",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeContent,
-                            maxLines = 1
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Spacer(Modifier.width(8.dp))
 
-                Surface(
+                // Expressive Refresh Action
+                TopBarMorphButton(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = {
                         haptics.pulseWave()
+                        refreshTurns += 360f
                         onRefreshClick()
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                    modifier = Modifier.size(40.dp)
+                    }
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isScanning) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.5.dp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh Wi-Fi",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                    if (isScanning) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Wi-Fi",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .size(21.dp)
+                                .rotate(refreshAngle)
+                        )
                     }
                 }
+
+                Spacer(Modifier.width(6.dp))
+
+                // Expressive Settings Action (moved cleanly from bottom bar!)
+                val settingsBg by animateColorAsState(
+                    targetValue = if (settingsOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = motion.fastEffectsSpec(),
+                    label = "settingsBg"
+                )
+                val settingsFg by animateColorAsState(
+                    targetValue = if (settingsOpen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    animationSpec = motion.fastEffectsSpec(),
+                    label = "settingsFg"
+                )
+                TopBarMorphButton(
+                    containerColor = settingsBg,
+                    contentColor = settingsFg,
+                    onClick = {
+                        haptics.navSelect()
+                        onSettingsClick()
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (settingsOpen) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                        contentDescription = "Settings",
+                        tint = settingsFg,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .rotate(settingsAngle)
+                    )
+                }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TopBarMorphButton(
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val motion = MaterialTheme.motionScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.86f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "topBtnScale"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 12.dp else 20.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "topBtnCorner"
+    )
+    Surface(
+        modifier = Modifier
+            .size(40.dp)
+            .scale(scale)
+            .clip(RoundedCornerShape(corner))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        shape = RoundedCornerShape(corner),
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
         }
     }
 }
@@ -253,10 +312,23 @@ fun PinnedScanFab(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalWaveHaptics.current
+    val motion = MaterialTheme.motionScheme
     val hideProgress by animateFloatAsState(
         targetValue = if (visible) 0f else 1f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = motion.defaultSpatialSpec(),
         label = "fabHide"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "fabPressScale"
+    )
+    val fabCorner by animateDpAsState(
+        targetValue = if (pressed) 14.dp else 22.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "fabCorner"
     )
     ExtendedFloatingActionButton(
         onClick = {
@@ -265,15 +337,16 @@ fun PinnedScanFab(
                 onClick()
             }
         },
-        shape = RoundedCornerShape(22.dp),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(fabCorner),
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
         modifier = modifier
             .graphicsLayer {
                 translationY = hideProgress * (size.height + 260f)
-                scaleX = 1f - hideProgress * 0.12f
-                scaleY = 1f - hideProgress * 0.12f
+                scaleX = (1f - hideProgress * 0.12f) * pressScale
+                scaleY = (1f - hideProgress * 0.12f) * pressScale
                 alpha = (1f - hideProgress * 1.15f).coerceIn(0f, 1f)
             }
             .navigationBarsPadding()
@@ -306,26 +379,29 @@ fun PinnedScanFab(
 private data class NavDestination(
     val tab: AppTab,
     val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
+    val unselectedIcon: ImageVector,
+    val isPrime: Boolean = false
 )
 
+// Symmetric 5-slot dock: Home · Devices · [Speed — Prime Center Action] · Channels · Tools
 private val NavDestinations = listOf(
     NavDestination(AppTab.PULSE, Icons.Rounded.Home, Icons.Outlined.Home),
     NavDestination(AppTab.DEVICES, Icons.Rounded.Devices, Icons.Outlined.Devices),
+    NavDestination(AppTab.SPEED, Icons.Rounded.Speed, Icons.Outlined.Speed, isPrime = true),
     NavDestination(AppTab.ANALYZE, Icons.Rounded.BarChart, Icons.Outlined.BarChart),
-    NavDestination(AppTab.TOOLS, Icons.Rounded.Build, Icons.Outlined.Build),
-    NavDestination(AppTab.CONFIG, Icons.Rounded.Settings, Icons.Outlined.Settings)
+    NavDestination(AppTab.TOOLS, Icons.Rounded.Build, Icons.Outlined.Build)
 )
 
 /**
- * High-contrast Material 3 Expressive Floating Navigation Bar with clearly identifiable
- * icons, bold active pill outline, numeric device count badge, and readable tab names.
+ * High-contrast Material 3 Expressive Floating Navigation Bar keeping uniform button sizing
+ * across all 5 destinations while visually emphasizing the center Speed Test prime action.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingNavBar(
     activeTab: AppTab,
     deviceCount: Int,
+    isSpeedTesting: Boolean = false,
     visible: Boolean = true,
     onTabSelected: (AppTab) -> Unit,
     modifier: Modifier = Modifier
@@ -343,7 +419,7 @@ fun FloatingNavBar(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                translationY = hideProgress * (size.height + 40f)
+                translationY = hideProgress * (size.height + 44f)
                 alpha = (1f - hideProgress * 1.1f).coerceIn(0f, 1f)
             }
             .navigationBarsPadding()
@@ -362,30 +438,61 @@ fun FloatingNavBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NavDestinations.forEach { dest ->
                     val selected = dest.tab == activeTab
                     val interaction = remember { MutableInteractionSource() }
                     val pressed by interaction.collectIsPressedAsState()
+
                     val pressScale by animateFloatAsState(
-                        targetValue = if (pressed) 0.92f else 1f,
+                        targetValue = if (pressed) 0.90f else if (selected) 1.02f else 1f,
                         animationSpec = motion.fastSpatialSpec(),
                         label = "navScale"
                     )
+                    val iconPop by animateFloatAsState(
+                        targetValue = if (selected) 1.10f else 1f,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "navIconPop"
+                    )
+                    val cornerRadius by animateDpAsState(
+                        targetValue = when {
+                            pressed -> 13.dp
+                            dest.isPrime -> 22.dp
+                            selected -> 24.dp
+                            else -> 24.dp
+                        },
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "navCorner"
+                    )
                     val pillColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        targetValue = when {
+                            dest.isPrime && selected -> MaterialTheme.colorScheme.primary
+                            dest.isPrime -> MaterialTheme.colorScheme.primaryContainer
+                            selected -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> Color.Transparent
+                        },
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navPill"
                     )
                     val pillBorder by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent,
+                        targetValue = when {
+                            dest.isPrime && selected -> MaterialTheme.colorScheme.primary
+                            dest.isPrime -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            selected -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                            else -> Color.Transparent
+                        },
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navPillBorder"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f),
+                        targetValue = when {
+                            dest.isPrime && selected -> MaterialTheme.colorScheme.onPrimary
+                            dest.isPrime -> MaterialTheme.colorScheme.onPrimaryContainer
+                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
+                        },
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navInk"
                     )
@@ -394,15 +501,15 @@ fun FloatingNavBar(
                         modifier = Modifier
                             .weight(1f)
                             .scale(pressScale)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(cornerRadius))
                             .background(pillColor)
-                            .border(1.dp, pillBorder, RoundedCornerShape(24.dp))
+                            .border(1.dp, pillBorder, RoundedCornerShape(cornerRadius))
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null
                             ) {
                                 if (!selected) {
-                                    haptics.navSelect()
+                                    if (dest.isPrime) haptics.pulseWave() else haptics.navSelect()
                                     onTabSelected(dest.tab)
                                 } else {
                                     haptics.tap()
@@ -415,13 +522,23 @@ fun FloatingNavBar(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Box {
-                                Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = dest.tab.label,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(23.dp)
-                                )
+                            Box(contentAlignment = Alignment.Center) {
+                                if (dest.isPrime && isSpeedTesting) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.2.dp,
+                                        color = contentColor,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.tab.label,
+                                        tint = contentColor,
+                                        modifier = Modifier
+                                            .size(23.dp)
+                                            .scale(iconPop)
+                                    )
+                                }
                                 if (dest.tab == AppTab.DEVICES && deviceCount > 0) {
                                     val countText = if (deviceCount > 99) "99+" else "$deviceCount"
                                     Box(
@@ -448,7 +565,7 @@ fun FloatingNavBar(
                                 text = dest.tab.label,
                                 fontSize = 11.5.sp,
                                 lineHeight = 14.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (selected || dest.isPrime) FontWeight.Bold else FontWeight.Medium,
                                 color = contentColor,
                                 maxLines = 1,
                                 softWrap = false,

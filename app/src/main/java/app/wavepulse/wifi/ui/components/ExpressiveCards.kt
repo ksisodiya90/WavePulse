@@ -61,15 +61,20 @@ fun ExpressiveCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.975f else 1f,
+        targetValue = if (onClick != null && pressed) 0.968f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "cardBounce"
+    )
+    val animatedCorner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (onClick != null && pressed) (cornerRadius - 6.dp).coerceAtLeast(14.dp) else cornerRadius,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "cardCornerMorph"
     )
 
     Surface(
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(RoundedCornerShape(animatedCorner))
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interaction, indication = null) {
@@ -78,7 +83,7 @@ fun ExpressiveCard(
                     }
                 } else Modifier
             ),
-        shape = RoundedCornerShape(cornerRadius),
+        shape = RoundedCornerShape(animatedCorner),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         tonalElevation = 1.dp

@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
@@ -97,6 +98,7 @@ fun ConfigScreen(
     state: WavePulseUiState,
     listState: LazyListState,
     contentPadding: PaddingValues,
+    onBack: () -> Unit,
     onApplyWifiConfig: (RouterWifiConfig) -> Unit,
     onRollbackConfig: (ConfigAuditEntry) -> Unit,
     onSuggestWifiProfile: (ssid: String, password: String, security: String, hidden: Boolean) -> Unit,
@@ -139,10 +141,26 @@ fun ConfigScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            ScreenTitleHeader(
-                title = "Settings",
-                subtitle = "Phone Wi-Fi, router connection, backups, and display"
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = { haptics.navSelect(); onBack() },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Back")
+                }
+                ScreenTitleHeader(
+                    title = "Settings",
+                    subtitle = "Wi-Fi, router, backups, and looks",
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // 1. Display & Vibration (easy to spot, clean!)

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,6 +13,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -47,6 +54,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -64,6 +72,7 @@ import app.wavepulse.wifi.ui.screens.ChannelAnalyzerScreen
 import app.wavepulse.wifi.ui.screens.ConfigScreen
 import app.wavepulse.wifi.ui.screens.DevicesScreen
 import app.wavepulse.wifi.ui.screens.PulseDashboardScreen
+import app.wavepulse.wifi.ui.screens.SpeedTestScreen
 import app.wavepulse.wifi.ui.screens.ToolsScreen
 import app.wavepulse.wifi.ui.theme.WavePulseTheme
 import kotlinx.coroutines.launch
@@ -88,6 +97,19 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     var qrSheet by remember { mutableStateOf<QrSheetData?>(null) }
     var pendingBackupPass by remember { mutableStateOf("") }
+    var lastMainTab by remember { mutableStateOf(AppTab.PULSE) }
+
+    LaunchedEffect(state.activeTab) {
+        if (state.activeTab != AppTab.CONFIG) {
+            lastMainTab = state.activeTab
+        }
+    }
+
+    // Back gesture from top-bar Settings returns smoothly to the previous tab
+    BackHandler(enabled = state.activeTab == AppTab.CONFIG) {
+        haptics.navSelect()
+        vm.selectTab(lastMainTab)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -146,12 +168,14 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
         CompositionLocalProvider(LocalWaveHaptics provides haptics) {
             val pulseListState = rememberLazyListState()
             val devicesListState = rememberLazyListState()
+            val speedListState = rememberLazyListState()
             val analyzeListState = rememberLazyListState()
             val toolsListState = rememberLazyListState()
             val configListState = rememberLazyListState()
             val activeListState = when (state.activeTab) {
                 AppTab.PULSE -> pulseListState
                 AppTab.DEVICES -> devicesListState
+                AppTab.SPEED -> speedListState
                 AppTab.ANALYZE -> analyzeListState
                 AppTab.TOOLS -> toolsListState
                 AppTab.CONFIG -> configListState
@@ -182,13 +206,11 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                         val dy = available.y
                         if (dy < 0f) {
-                            // Scrolling down to view lower items
                             scrollAccum = if (scrollAccum > 0f) dy else scrollAccum + dy
                             if (scrollAccum < -48f && chromeVisible) {
                                 chromeVisible = false
                             }
                         } else if (dy > 0f) {
-                            // Scrolling up toward top items
                             scrollAccum = if (scrollAccum < 0f) dy else scrollAccum + dy
                             if (scrollAccum > 24f && !chromeVisible) {
                                 chromeVisible = true
@@ -228,7 +250,11 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 top = statusTop + 88.dp,
                 bottom = navBottom + if (hasScanFab) 168.dp else 108.dp
             )
-            val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+            // Capture Material 3 Expressive motion specs outside transitionSpec lambda
+            val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val scaleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+            val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
             Box(
                 modifier = Modifier
@@ -238,8 +264,24 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
             ) {
                 AnimatedContent(
                     targetState = state.activeTab,
-                    transitionSpec = { fadeIn(tabEffectsSpec) togetherWith fadeOut(tabEffectsSpec) },
-                    label = "tabTransition"
+                    transitionSpec = {
+                        when {
+                            targetState == AppTab.CONFIG -> {
+                                (slideInVertically(slideSpec) { -it / 5 } + fadeIn(fadeSpec) + scaleIn(scaleSpec, initialScale = 0.96f)) togetherWith
+                                    (fadeOut(fadeSpec) + scaleOut(scaleSpec, targetScale = 0.97f))
+                            }
+                            initialState == AppTab.CONFIG -> {
+                                (fadeIn(fadeSpec) + scaleIn(scaleSpec, initialScale = 0.97f)) togetherWith
+                                    (slideOutVertically(slideSpec) { -it / 5 } + fadeOut(fadeSpec) + scaleOut(scaleSpec, targetScale = 0.96f))
+                            }
+                            else -> {
+                                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                                (slideInHorizontally(slideSpec) { dir * it / 4 } + fadeIn(fadeSpec) + scaleIn(scaleSpec, initialScale = 0.96f)) togetherWith
+                                    (slideOutHorizontally(slideSpec) { -dir * it / 4 } + fadeOut(fadeSpec) + scaleOut(scaleSpec, targetScale = 0.97f))
+                            }
+                        }
+                    },
+                    label = "expressiveTabTransition"
                 ) { tab ->
                     when (tab) {
                         AppTab.PULSE -> PulseDashboardScreen(
@@ -247,7 +289,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             listState = pulseListState,
                             contentPadding = contentPadding,
                             onRequestPermissions = requestWifiPermissions,
-                            onRunSpeedTestAndOpen = { vm.selectTab(AppTab.TOOLS) },
+                            onRunSpeedTestAndOpen = { vm.selectTab(AppTab.SPEED) },
                             onOpenQr = {
                                 val cfg = state.routerConfig
                                 qrSheet = QrSheetData(cfg.ssid, cfg.password, cfg.security, cfg.hiddenSsid)
@@ -272,6 +314,13 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onWakeDevice = vm::wakeDevice,
                             onPortScanDevice = { ip -> vm.selectTab(AppTab.TOOLS); vm.runPortScan(ip) }
                         )
+                        AppTab.SPEED -> SpeedTestScreen(
+                            state = state,
+                            listState = speedListState,
+                            contentPadding = contentPadding,
+                            onRunSpeedTest = vm::runSpeedTest,
+                            onRunLocalThroughput = vm::runLocalThroughput
+                        )
                         AppTab.ANALYZE -> ChannelAnalyzerScreen(
                             state = state,
                             listState = analyzeListState,
@@ -286,9 +335,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             state = state,
                             listState = toolsListState,
                             contentPadding = contentPadding,
-                            onRunLocalThroughput = vm::runLocalThroughput,
                             onRunTraceroute = vm::runTraceroute,
-                            onRunSpeedTest = vm::runSpeedTest,
                             onPingTargetChange = vm::setPingTarget,
                             onTogglePing = vm::togglePingMonitor,
                             onClearOutages = vm::clearOutageLog,
@@ -303,6 +350,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             state = state,
                             listState = configListState,
                             contentPadding = contentPadding,
+                            onBack = { vm.selectTab(lastMainTab) },
                             onApplyWifiConfig = vm::applyRouterConfig,
                             onRollbackConfig = vm::rollbackConfig,
                             onSuggestWifiProfile = vm::suggestWifiProfile,
@@ -332,20 +380,19 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 FloatingTopBar(
                     ssid = state.wifiInfo?.ssid ?: "WavePulse",
                     subtitle = state.wifiInfo?.let {
-                        val signalWord = when {
-                            it.rssiDbm >= -60 -> "Strong"
-                            it.rssiDbm >= -72 -> "Good"
-                            else -> "Weak"
-                        }
-                        val chText = if (it.channel > 0) "Channel ${it.channel}" else "${it.frequencyMhz} MHz"
-                        "${it.band.label} · $chText · $signalWord"
-                    } ?: if (!state.readiness.isWifiEnabled) "Wi-Fi is turned off" else "Not connected to Wi-Fi",
+                        val chText = if (it.channel > 0) "Ch ${it.channel}" else "${it.frequencyMhz} MHz"
+                        "${it.band.label} · $chText · ${it.rssiDbm} dBm"
+                    } ?: if (!state.readiness.isWifiEnabled) "Wi-Fi is off" else "Not connected",
                     badge = state.dataSourceBadge,
                     isScanning = state.isScanning,
                     scrolled = isScrolled,
+                    settingsOpen = state.activeTab == AppTab.CONFIG,
                     visible = chromeVisible,
-                    onBadgeClick = { vm.selectTab(AppTab.CONFIG) },
                     onRefreshClick = { vm.refreshAll(userInitiated = true) },
+                    onSettingsClick = {
+                        if (state.activeTab == AppTab.CONFIG) vm.selectTab(lastMainTab)
+                        else vm.selectTab(AppTab.CONFIG)
+                    },
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
 
@@ -390,6 +437,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 FloatingNavBar(
                     activeTab = state.activeTab,
                     deviceCount = state.devices.count { !it.isBlocked },
+                    isSpeedTesting = state.speedTest.running || state.localThroughput.running,
                     visible = chromeVisible,
                     onTabSelected = vm::selectTab,
                     modifier = Modifier.align(Alignment.BottomCenter)

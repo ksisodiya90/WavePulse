@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 enum class AppTab(val label: String) {
     PULSE("Home"),
     DEVICES("Devices"),
+    SPEED("Speed"),
     ANALYZE("Channels"),
     TOOLS("Tools"),
     CONFIG("Settings")

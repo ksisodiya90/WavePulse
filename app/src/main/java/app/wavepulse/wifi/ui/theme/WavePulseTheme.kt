@@ -286,12 +286,16 @@ fun WavePulseTheme(
         else -> ExpressiveLightColors
     }
 
-    val colorScheme = if (useAmoled) baseScheme.toAmoled() else baseScheme
-    val extendedColors = when {
+    val targetScheme = if (useAmoled) baseScheme.toAmoled() else baseScheme
+    val targetExtended = when {
         useAmoled -> AmoledExtendedColors
         useDark -> DarkExtendedColors
         else -> LightExtendedColors
     }
+
+    val effectsSpec = MotionScheme.expressive().defaultEffectsSpec<Color>()
+    val animatedScheme = animateColorScheme(targetScheme, effectsSpec)
+    val animatedExtended = animateExtendedColors(targetExtended, effectsSpec)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -304,9 +308,9 @@ fun WavePulseTheme(
         }
     }
 
-    CompositionLocalProvider(LocalWaveColors provides extendedColors) {
+    CompositionLocalProvider(LocalWaveColors provides animatedExtended) {
         MaterialExpressiveTheme(
-            colorScheme = colorScheme,
+            colorScheme = animatedScheme,
             motionScheme = MotionScheme.expressive(),
             shapes = WavePulseShapes,
             typography = WavePulseTypography,
@@ -314,3 +318,54 @@ fun WavePulseTheme(
         )
     }
 }
+
+@Composable
+private fun animateColorScheme(
+    target: ColorScheme,
+    spec: androidx.compose.animation.core.FiniteAnimationSpec<Color>
+): ColorScheme = target.copy(
+    primary = androidx.compose.animation.animateColorAsState(target.primary, spec, label = "primary").value,
+    onPrimary = androidx.compose.animation.animateColorAsState(target.onPrimary, spec, label = "onPrimary").value,
+    primaryContainer = androidx.compose.animation.animateColorAsState(target.primaryContainer, spec, label = "primaryContainer").value,
+    onPrimaryContainer = androidx.compose.animation.animateColorAsState(target.onPrimaryContainer, spec, label = "onPrimaryContainer").value,
+    secondary = androidx.compose.animation.animateColorAsState(target.secondary, spec, label = "secondary").value,
+    onSecondary = androidx.compose.animation.animateColorAsState(target.onSecondary, spec, label = "onSecondary").value,
+    secondaryContainer = androidx.compose.animation.animateColorAsState(target.secondaryContainer, spec, label = "secondaryContainer").value,
+    onSecondaryContainer = androidx.compose.animation.animateColorAsState(target.onSecondaryContainer, spec, label = "onSecondaryContainer").value,
+    tertiary = androidx.compose.animation.animateColorAsState(target.tertiary, spec, label = "tertiary").value,
+    onTertiary = androidx.compose.animation.animateColorAsState(target.onTertiary, spec, label = "onTertiary").value,
+    tertiaryContainer = androidx.compose.animation.animateColorAsState(target.tertiaryContainer, spec, label = "tertiaryContainer").value,
+    onTertiaryContainer = androidx.compose.animation.animateColorAsState(target.onTertiaryContainer, spec, label = "onTertiaryContainer").value,
+    background = androidx.compose.animation.animateColorAsState(target.background, spec, label = "background").value,
+    onBackground = androidx.compose.animation.animateColorAsState(target.onBackground, spec, label = "onBackground").value,
+    surface = androidx.compose.animation.animateColorAsState(target.surface, spec, label = "surface").value,
+    onSurface = androidx.compose.animation.animateColorAsState(target.onSurface, spec, label = "onSurface").value,
+    surfaceVariant = androidx.compose.animation.animateColorAsState(target.surfaceVariant, spec, label = "surfaceVariant").value,
+    onSurfaceVariant = androidx.compose.animation.animateColorAsState(target.onSurfaceVariant, spec, label = "onSurfaceVariant").value,
+    surfaceContainerLowest = androidx.compose.animation.animateColorAsState(target.surfaceContainerLowest, spec, label = "surfaceLowest").value,
+    surfaceContainerLow = androidx.compose.animation.animateColorAsState(target.surfaceContainerLow, spec, label = "surfaceLow").value,
+    surfaceContainer = androidx.compose.animation.animateColorAsState(target.surfaceContainer, spec, label = "surfaceContainer").value,
+    surfaceContainerHigh = androidx.compose.animation.animateColorAsState(target.surfaceContainerHigh, spec, label = "surfaceHigh").value,
+    surfaceContainerHighest = androidx.compose.animation.animateColorAsState(target.surfaceContainerHighest, spec, label = "surfaceHighest").value,
+    outline = androidx.compose.animation.animateColorAsState(target.outline, spec, label = "outline").value,
+    outlineVariant = androidx.compose.animation.animateColorAsState(target.outlineVariant, spec, label = "outlineVariant").value
+)
+
+@Composable
+private fun animateExtendedColors(
+    target: WavePulseExtendedColors,
+    spec: androidx.compose.animation.core.FiniteAnimationSpec<Color>
+): WavePulseExtendedColors = WavePulseExtendedColors(
+    good = androidx.compose.animation.animateColorAsState(target.good, spec, label = "good").value,
+    onGoodContainer = androidx.compose.animation.animateColorAsState(target.onGoodContainer, spec, label = "onGoodContainer").value,
+    goodContainer = androidx.compose.animation.animateColorAsState(target.goodContainer, spec, label = "goodContainer").value,
+    warn = androidx.compose.animation.animateColorAsState(target.warn, spec, label = "warn").value,
+    warnContainer = androidx.compose.animation.animateColorAsState(target.warnContainer, spec, label = "warnContainer").value,
+    bad = androidx.compose.animation.animateColorAsState(target.bad, spec, label = "bad").value,
+    badContainer = androidx.compose.animation.animateColorAsState(target.badContainer, spec, label = "badContainer").value,
+    chartDownload = androidx.compose.animation.animateColorAsState(target.chartDownload, spec, label = "chartDownload").value,
+    chartUpload = androidx.compose.animation.animateColorAsState(target.chartUpload, spec, label = "chartUpload").value,
+    chartLatency = androidx.compose.animation.animateColorAsState(target.chartLatency, spec, label = "chartLatency").value,
+    floatingSurface = androidx.compose.animation.animateColorAsState(target.floatingSurface, spec, label = "floatingSurface").value,
+    floatingBorder = androidx.compose.animation.animateColorAsState(target.floatingBorder, spec, label = "floatingBorder").value
+)
