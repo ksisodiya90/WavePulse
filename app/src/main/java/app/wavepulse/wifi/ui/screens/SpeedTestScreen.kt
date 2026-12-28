@@ -179,19 +179,23 @@ fun SpeedTestScreen(
             )
             val backCorner by animateDpAsState(
                 targetValue = if (backPressed) 13.dp else 22.dp,
-                animationSpec = motion.fastSpatialSpec(),
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                ),
                 label = "speedBackCorner"
             )
+            val backShape = RoundedCornerShape(backCorner.coerceAtLeast(0.dp))
             Surface(
                 modifier = Modifier
                     .size(44.dp)
                     .scale(backScale)
-                    .clip(RoundedCornerShape(backCorner))
+                    .clip(backShape)
                     .clickable(interactionSource = backInteraction, indication = null) {
                         haptics.navSelect()
                         onBack()
                     },
-                shape = RoundedCornerShape(backCorner),
+                shape = backShape,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
             ) {
@@ -335,7 +339,10 @@ fun SpeedTestScreen(
                         )
                         val ctaCorner by animateDpAsState(
                             targetValue = if (ctaPressed || speed.running) 18.dp else 32.dp,
-                            animationSpec = motion.fastSpatialSpec(),
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                            ),
                             label = "ctaCorner"
                         )
                         val ctaColor by animateColorAsState(
@@ -347,7 +354,7 @@ fun SpeedTestScreen(
                             onClick = { haptics.pulseWave(); onRunSpeedTest() },
                             interactionSource = ctaInteraction,
                             colors = ButtonDefaults.buttonColors(containerColor = ctaColor),
-                            shape = RoundedCornerShape(ctaCorner),
+                            shape = RoundedCornerShape(ctaCorner.coerceAtLeast(0.dp)),
                             modifier = Modifier.fillMaxWidth().height(56.dp).scale(ctaScale)
                         ) {
                             Icon(

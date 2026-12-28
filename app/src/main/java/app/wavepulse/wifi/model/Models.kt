@@ -499,6 +499,7 @@ data class AppPreferences(
 data class WavePulseUiState(
     val activeTab: AppTab = AppTab.PULSE,
     val preferences: AppPreferences = AppPreferences(),
+    val preferencesLoaded: Boolean = false,
     val readiness: WifiReadiness = WifiReadiness(),
     val scanThrottle: ScanThrottleStatus = ScanThrottleStatus(),
     val dataSourceBadge: DataSourceBadge = DataSourceBadge.OFFLINE,

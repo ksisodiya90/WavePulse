@@ -775,16 +775,20 @@ private fun ThemePresetSwatchCard(
     )
     val corner by animateDpAsState(
         targetValue = if (pressed) 10.dp else 16.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+        ),
         label = "swatchCorner"
     )
+    val swatchShape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
     Surface(
         modifier = Modifier
             .width(114.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(corner))
+            .clip(swatchShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        shape = RoundedCornerShape(corner),
+        shape = swatchShape,
         color = bgColor,
         border = BorderStroke(
             width = if (selected) 2.2.dp else 1.dp,

@@ -1,7 +1,9 @@
 package app.wavepulse.wifi.ui.components
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -83,11 +85,13 @@ fun ExpressiveCard(
         UiStyle.TACTICAL -> (baseRadius - 2.dp).coerceAtLeast(2.dp)
         UiStyle.TERMINAL -> 0.dp
     }
+    // Non-bouncy spring + explicit clamp prevents negative corner px crashes in CornerBasedShape
     val animatedCorner by animateDpAsState(
         targetValue = if (onClick != null && pressed) pressedRadius else baseRadius,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "cardCornerMorph"
     )
+    val cardShape = RoundedCornerShape(animatedCorner.coerceAtLeast(0.dp))
 
     val effectiveBorderColor = when {
         borderColor != Color.Unspecified -> borderColor
@@ -99,7 +103,7 @@ fun ExpressiveCard(
     Surface(
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(animatedCorner))
+            .clip(cardShape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interaction, indication = null) {
@@ -112,27 +116,29 @@ fun ExpressiveCard(
                 if (style.isTactical) {
                     Modifier.drawWithContent {
                         drawContent()
-                        val tick = 10.dp.toPx()
-                        val stroke = 2.dp.toPx()
-                        val c = primary.copy(alpha = if (style.neonBorderGlow) 0.95f else 0.72f)
                         val w = size.width
                         val h = size.height
-                        // Top-left reticle bracket
-                        drawLine(c, Offset(0f, stroke / 2f), Offset(tick, stroke / 2f), strokeWidth = stroke)
-                        drawLine(c, Offset(stroke / 2f, 0f), Offset(stroke / 2f, tick), strokeWidth = stroke)
-                        // Top-right reticle bracket
-                        drawLine(c, Offset(w - tick, stroke / 2f), Offset(w, stroke / 2f), strokeWidth = stroke)
-                        drawLine(c, Offset(w - stroke / 2f, 0f), Offset(w - stroke / 2f, tick), strokeWidth = stroke)
-                        // Bottom-left reticle bracket
-                        drawLine(c, Offset(0f, h - stroke / 2f), Offset(tick, h - stroke / 2f), strokeWidth = stroke)
-                        drawLine(c, Offset(stroke / 2f, h - tick), Offset(stroke / 2f, h), strokeWidth = stroke)
-                        // Bottom-right reticle bracket
-                        drawLine(c, Offset(w - tick, h - stroke / 2f), Offset(w, h - stroke / 2f), strokeWidth = stroke)
-                        drawLine(c, Offset(w - stroke / 2f, h - tick), Offset(w - stroke / 2f, h), strokeWidth = stroke)
+                        if (w > 2f && h > 2f) {
+                            val tick = minOf(10.dp.toPx(), w / 2f, h / 2f)
+                            val stroke = 2.dp.toPx()
+                            val c = primary.copy(alpha = if (style.neonBorderGlow) 0.95f else 0.72f)
+                            // Top-left reticle bracket
+                            drawLine(c, Offset(0f, stroke / 2f), Offset(tick, stroke / 2f), strokeWidth = stroke)
+                            drawLine(c, Offset(stroke / 2f, 0f), Offset(stroke / 2f, tick), strokeWidth = stroke)
+                            // Top-right reticle bracket
+                            drawLine(c, Offset(w - tick, stroke / 2f), Offset(w, stroke / 2f), strokeWidth = stroke)
+                            drawLine(c, Offset(w - stroke / 2f, 0f), Offset(w - stroke / 2f, tick), strokeWidth = stroke)
+                            // Bottom-left reticle bracket
+                            drawLine(c, Offset(0f, h - stroke / 2f), Offset(tick, h - stroke / 2f), strokeWidth = stroke)
+                            drawLine(c, Offset(stroke / 2f, h - tick), Offset(stroke / 2f, h), strokeWidth = stroke)
+                            // Bottom-right reticle bracket
+                            drawLine(c, Offset(w - tick, h - stroke / 2f), Offset(w, h - stroke / 2f), strokeWidth = stroke)
+                            drawLine(c, Offset(w - stroke / 2f, h - tick), Offset(w - stroke / 2f, h), strokeWidth = stroke)
+                        }
                     }
                 } else Modifier
             ),
-        shape = RoundedCornerShape(animatedCorner),
+        shape = cardShape,
         color = containerColor,
         border = BorderStroke(style.borderWidth, effectiveBorderColor),
         tonalElevation = if (style.isCyber) 0.dp else 1.dp
@@ -441,10 +447,13 @@ fun ScanlinesOverlay(
     modifier: Modifier = Modifier,
     alpha: Float = 0.055f
 ) {
-    val lineColor = MaterialTheme.colorScheme.primary.copy(alpha = alpha)
-    val darkLine = Color.Black.copy(alpha = alpha * 1.4f)
+    val safeAlpha = alpha.coerceIn(0f, 0.25f)
+    val lineColor = MaterialTheme.colorScheme.primary.copy(alpha = safeAlpha)
+    val darkLine = Color.Black.copy(alpha = (safeAlpha * 1.4f).coerceAtMost(0.4f))
     Canvas(modifier = modifier.fillMaxSize()) {
-        val spacingPx = 3.5.dp.toPx()
+        if (size.width <= 0f || size.height <= 0f || !size.height.isFinite()) return@Canvas
+        val spacingPx = 3.5.dp.toPx().coerceAtLeast(4f)
+        val strokePx = 1.dp.toPx().coerceAtLeast(1f)
         var y = 0f
         var odd = false
         while (y < size.height) {
@@ -452,7 +461,7 @@ fun ScanlinesOverlay(
                 color = if (odd) darkLine else lineColor,
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
-                strokeWidth = 1.dp.toPx()
+                strokeWidth = strokePx
             )
             y += spacingPx
             odd = !odd

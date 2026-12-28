@@ -17,6 +17,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -45,7 +46,7 @@ data class WaveStyleConfig(
     val showHudDecor: Boolean get() = uiStyle != UiStyle.EXPRESSIVE
 
     fun cardRadius(base: Dp): Dp = when (uiStyle) {
-        UiStyle.EXPRESSIVE -> base
+        UiStyle.EXPRESSIVE -> base.coerceAtLeast(0.dp)
         UiStyle.TACTICAL -> (base * 0.25f).coerceIn(4.dp, 10.dp)
         UiStyle.TERMINAL -> 2.dp
     }
@@ -676,20 +677,22 @@ fun WavePulseTheme(
         }
     }
 
-    val styleConfig = WaveStyleConfig(
-        preset = themePreset,
-        uiStyle = uiStyle,
-        scanlinesEnabled = scanlinesEnabled,
-        neonBorderGlow = neonBorderGlow,
-        showLiveConsole = showLiveConsole
-    )
+    val styleConfig = remember(themePreset, uiStyle, scanlinesEnabled, neonBorderGlow, showLiveConsole) {
+        WaveStyleConfig(
+            preset = themePreset,
+            uiStyle = uiStyle,
+            scanlinesEnabled = scanlinesEnabled,
+            neonBorderGlow = neonBorderGlow,
+            showLiveConsole = showLiveConsole
+        )
+    }
 
     val shapes = when (uiStyle) {
         UiStyle.EXPRESSIVE -> WavePulseShapes
         UiStyle.TACTICAL -> TacticalShapes
         UiStyle.TERMINAL -> TerminalShapes
     }
-    val typography = buildTypography(uiStyle)
+    val typography = remember(uiStyle) { buildTypography(uiStyle) }
 
     val effectsSpec = MotionScheme.expressive().defaultEffectsSpec<Color>()
     val animatedScheme = animateColorScheme(targetScheme, effectsSpec)

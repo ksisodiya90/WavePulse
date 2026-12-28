@@ -1,7 +1,7 @@
 # WavePulse — Local-First Material 3 Expressive Wi-Fi Manager
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20v2.5.0%20(1.78%20MB)-FF2E9F?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.0.apk)
-[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=00E5FF)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.0)
+[![Download APK](https://img.shields.io/badge/Download-APK%20v2.5.1%20(1.78%20MB)-FF2E9F?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.1.apk)
+[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=00E5FF)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.1)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-006C51?style=for-the-badge&logo=android&logoColor=white)](#download--install)
 
 A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and router management workbench built with **Kotlin**, **Jetpack Compose**, and **Material 3 Expressive** (`androidx.compose.material3:material3:1.5.0-alpha18`).
@@ -14,22 +14,30 @@ A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and
 
 | Build | File | Size | Signatures | SHA-256 |
 | --- | --- | --- | --- | --- |
-| **Latest Release APK (v2.5.0)** | [`WavePulse-v2.5.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.0.apk) | **1.78 MB** (`1,863,808` B) | v1 + v2 + v3 | `1e44a04324fe1cce4acaf282ffb1e8f7e5d5983f503ba331dc8ff3a68a57b32a` |
+| **Latest Release APK (v2.5.1)** | [`WavePulse-v2.5.1.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.1.apk) | **1.78 MB** (`1,863,811` B) | v1 + v2 + v3 | `1003342a35fccf21b6eb9bb3684a867cb7ee8677901e1bbe967d02a1aa3e523d` |
 
-- **Direct APK Download**: [Download `WavePulse-v2.5.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.0.apk)
-- **GitHub File View**: [`releases/WavePulse-v2.5.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.5.0.apk)
-- **Release Notes**: [WavePulse v2.5.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.0)
+- **Direct APK Download**: [Download `WavePulse-v2.5.1.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.1.apk)
+- **GitHub File View**: [`releases/WavePulse-v2.5.1.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.5.1.apk)
+- **Release Notes**: [WavePulse v2.5.1](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.1)
 - **Source Code ZIP**: [Download main branch ZIP](https://github.com/ksisodiya90/WavePulse/archive/refs/heads/main.zip)
 
 ### Important Android Setup (for live SSID, BSSID & AP Scans)
-1. Install `WavePulse-v2.5.0.apk` (`versionCode 9` — upgrades cleanly over `v1.0.1`–`v2.4.0`; uninstall `v1.0.0-debug` if previously installed).
+1. Install `WavePulse-v2.5.1.apk` (`versionCode 10` — upgrades cleanly over `v1.0.1`–`v2.5.0`; uninstall `v1.0.0-debug` if previously installed).
 2. Grant **Precise Location** permission when prompted (`ACCESS_FINE_LOCATION` + `NEARBY_WIFI_DEVICES`).
 3. Keep your phone's **Location Services toggle** turned **ON** — Android 10–16 hides SSID, BSSID, and nearby AP scan results when Location is disabled.
 4. Optional: in **Developer Options**, enable **Wi-Fi scan throttling** override for continuous local testing (shortcut included in **Channels** and **Settings**).
 
 ---
 
-## What's New in `v2.5.0` (Cyber / Neon Themes, HUD & Console Styles)
+## What's New in `v2.5.1` (Hotfix: Cyber Theme & HUD/Console Crash Fix)
+
+- **Fixed Negative Corner-Radius Crash:** Switching from **Rounded** (`22–30.dp`) to **HUD** / **Console** (`2–8.dp` / `0.dp` pressed) caused M3 Expressive's underdamped `fastSpatialSpec` (`dampingRatio = 0.6f`, `9.48%` overshoot) to drive animated corner radii below `0.dp`, throwing `IllegalArgumentException: Corner size in Px can't be negative`. Replaced all animated corner/elevation/padding springs with critically damped (`Spring.DampingRatioNoBouncy`) springs and explicit `.coerceAtLeast(0.dp)` clamping.
+- **Fixed Cold-Start Theme Flash & Relaunch Crash Loop:** Added `preferencesLoaded` gating so the UI renders straight into your saved theme and layout once DataStore emits instead of starting on default `Expressive / Rounded` and springing on every boot.
+- **Smoother, Safer Theme Switching:** Memoized `styleConfig` and `typography` inside `WavePulseTheme` to cut per-frame GC/recomposition churn during color cross-fades; automatically clears `neonBorderGlow` when returning to **Expressive**; guarded HUD corner bracket lengths and `ScanlinesOverlay` canvas bounds/alpha; added 4 regression tests in `ThemeStyleStabilityTest` (**20/20** unit tests passing).
+
+---
+
+## Included from `v2.5.0` (Cyber / Neon Themes, HUD & Console Styles)
 
 - **7 Visual Color Themes** in **Settings → Look, Themes & Cyber Style** (horizontal obsidian swatch gallery with smooth animated color cross-fades):
   - **Expressive** (default Material You / Light / Dark / Pure Black)

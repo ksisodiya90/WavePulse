@@ -87,6 +87,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { state ->
                     state.copy(
                         preferences = prefs,
+                        preferencesLoaded = true,
                         devices = applyNicknames(state.devices, prefs.customNicknames)
                     )
                 }
@@ -914,9 +915,14 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateThemePreset(preset: ThemePreset) {
         viewModelScope.launch {
             repo.prefs.update {
+                val nextGlow = when {
+                    preset == ThemePreset.DEFAULT -> false
+                    it.themePreset == ThemePreset.DEFAULT -> true
+                    else -> it.neonBorderGlow
+                }
                 it.copy(
                     themePreset = preset,
-                    neonBorderGlow = if (preset != ThemePreset.DEFAULT && !it.neonBorderGlow) true else it.neonBorderGlow
+                    neonBorderGlow = nextGlow
                 )
             }
             appendConsoleLog("UI", "Theme switched to ${preset.label}")

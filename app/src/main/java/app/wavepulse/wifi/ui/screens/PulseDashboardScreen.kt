@@ -578,9 +578,13 @@ private fun QuickActionTile(
     }
     val corner by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (pressed) pressedCorner else baseCorner,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+        ),
         label = "quickActionCorner"
     )
+    val tileShape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
     val iconShape = when (style.uiStyle) {
         UiStyle.EXPRESSIVE -> CircleShape
         UiStyle.TACTICAL -> RoundedCornerShape(6.dp)
@@ -590,7 +594,7 @@ private fun QuickActionTile(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
-        shape = RoundedCornerShape(corner),
+        shape = tileShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             style.borderWidth,

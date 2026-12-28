@@ -210,6 +210,13 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
         vm.clearToast()
     }
 
+    // Wait for persisted theme/UI style from DataStore (~ms) so Frame 1 never flashes default Expressive
+    // or runs unintended style transition springs on cold start.
+    if (!state.preferencesLoaded) {
+        Box(modifier = Modifier.fillMaxSize())
+        return
+    }
+
     WavePulseTheme(
         themeMode = state.preferences.themeMode,
         dynamicColor = state.preferences.dynamicColor,

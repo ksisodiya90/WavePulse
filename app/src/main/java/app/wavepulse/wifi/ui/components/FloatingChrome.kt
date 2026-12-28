@@ -1,8 +1,10 @@
 package app.wavepulse.wifi.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -106,16 +108,18 @@ fun FloatingTopBar(
         animationSpec = motion.defaultSpatialSpec(),
         label = "topBarHide"
     )
-    val elevation by animateDpAsState(
+    val rawElevation by animateDpAsState(
         targetValue = if (style.isCyber) 2.dp else if (scrolled) 10.dp else 4.dp,
-        animationSpec = motion.defaultSpatialSpec(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "topBarElevation"
     )
-    val horizontalPad by animateDpAsState(
+    val elevation = rawElevation.coerceAtLeast(0.dp)
+    val rawHorizontalPad by animateDpAsState(
         targetValue = if (scrolled) 12.dp else 14.dp,
-        animationSpec = motion.fastSpatialSpec(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "topBarPad"
     )
+    val horizontalPad = rawHorizontalPad.coerceAtLeast(0.dp)
     val refreshAngle by animateFloatAsState(
         targetValue = refreshTurns,
         animationSpec = motion.slowSpatialSpec(),
@@ -322,16 +326,17 @@ private fun TopBarMorphButton(
     }
     val corner by animateDpAsState(
         targetValue = targetCorner,
-        animationSpec = motion.fastSpatialSpec(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "topBtnCorner"
     )
+    val btnShape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
     Surface(
         modifier = Modifier
             .size(40.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(corner))
+            .clip(btnShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        shape = RoundedCornerShape(corner),
+        shape = btnShape,
         color = containerColor,
         contentColor = contentColor,
         border = if (style.showHudDecor || style.neonBorderGlow) {
@@ -378,7 +383,7 @@ fun PinnedScanFab(
     }
     val fabCorner by animateDpAsState(
         targetValue = targetCorner,
-        animationSpec = motion.fastSpatialSpec(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "fabCorner"
     )
     ExtendedFloatingActionButton(
@@ -389,7 +394,7 @@ fun PinnedScanFab(
             }
         },
         interactionSource = interaction,
-        shape = RoundedCornerShape(fabCorner),
+        shape = RoundedCornerShape(fabCorner.coerceAtLeast(0.dp)),
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (style.isCyber) 4.dp else 8.dp),
@@ -536,9 +541,10 @@ fun FloatingNavBar(
                     }
                     val cornerRadius by animateDpAsState(
                         targetValue = targetCorner,
-                        animationSpec = motion.fastSpatialSpec(),
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
                         label = "navCorner"
                     )
+                    val itemShape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
                     val pillColor by animateColorAsState(
                         targetValue = when {
                             selected && style.isCyber -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
@@ -571,9 +577,9 @@ fun FloatingNavBar(
                         modifier = Modifier
                             .weight(1f)
                             .scale(pressScale)
-                            .clip(RoundedCornerShape(cornerRadius))
+                            .clip(itemShape)
                             .background(pillColor)
-                            .border(1.dp, pillBorder, RoundedCornerShape(cornerRadius))
+                            .border(1.dp, pillBorder, itemShape)
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null
