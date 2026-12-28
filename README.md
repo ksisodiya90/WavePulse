@@ -1,7 +1,7 @@
 # WavePulse — Local-First Material 3 Expressive Wi-Fi Manager
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20v2.5.1%20(1.78%20MB)-FF2E9F?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.1.apk)
-[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=00E5FF)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.1)
+[![Download APK](https://img.shields.io/badge/Download-APK%20v2.6.0%20(1.82%20MB)-00E5FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.6.0.apk)
+[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=FF2E9F)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.6.0)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-006C51?style=for-the-badge&logo=android&logoColor=white)](#download--install)
 
 A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and router management workbench built with **Kotlin**, **Jetpack Compose**, and **Material 3 Expressive** (`androidx.compose.material3:material3:1.5.0-alpha18`).
@@ -14,22 +14,31 @@ A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and
 
 | Build | File | Size | Signatures | SHA-256 |
 | --- | --- | --- | --- | --- |
-| **Latest Release APK (v2.5.1)** | [`WavePulse-v2.5.1.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.1.apk) | **1.78 MB** (`1,863,811` B) | v1 + v2 + v3 | `1003342a35fccf21b6eb9bb3684a867cb7ee8677901e1bbe967d02a1aa3e523d` |
+| **Latest Release APK (v2.6.0)** | [`WavePulse-v2.6.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.6.0.apk) | **1.82 MB** (`1,912,972` B) | v1 + v2 + v3 | `2914295022dcf5b3f3bfec94791e4c6274d87f582db28740b6d4eebc59a64f93` |
 
-- **Direct APK Download**: [Download `WavePulse-v2.5.1.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.1.apk)
-- **GitHub File View**: [`releases/WavePulse-v2.5.1.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.5.1.apk)
-- **Release Notes**: [WavePulse v2.5.1](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.1)
+- **Direct APK Download**: [Download `WavePulse-v2.6.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.6.0.apk)
+- **GitHub File View**: [`releases/WavePulse-v2.6.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.6.0.apk)
+- **Release Notes**: [WavePulse v2.6.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.6.0)
 - **Source Code ZIP**: [Download main branch ZIP](https://github.com/ksisodiya90/WavePulse/archive/refs/heads/main.zip)
 
 ### Important Android Setup (for live SSID, BSSID & AP Scans)
-1. Install `WavePulse-v2.5.1.apk` (`versionCode 10` — upgrades cleanly over `v1.0.1`–`v2.5.0`; uninstall `v1.0.0-debug` if previously installed).
+1. Install `WavePulse-v2.6.0.apk` (`versionCode 11` — upgrades cleanly over `v1.0.1`–`v2.5.1`; uninstall `v1.0.0-debug` if previously installed).
 2. Grant **Precise Location** permission when prompted (`ACCESS_FINE_LOCATION` + `NEARBY_WIFI_DEVICES`).
 3. Keep your phone's **Location Services toggle** turned **ON** — Android 10–16 hides SSID, BSSID, and nearby AP scan results when Location is disabled.
 4. Optional: in **Developer Options**, enable **Wi-Fi scan throttling** override for continuous local testing (shortcut included in **Channels** and **Settings**).
 
 ---
 
-## What's New in `v2.5.1` (Hotfix: Cyber Theme & HUD/Console Crash Fix)
+## What's New in `v2.6.0` (Unified Router Control Center)
+
+- **One Main `Router` Tab (`[ Home · Router · Channels · Tools ] ( Speed )`):** Consolidated router login, connected devices, Wi-Fi settings, guest Wi-Fi blocking, pause schedules, and reboot controls into one clean tab with 4 focused sub-sections (**`Login` · `Devices` · `Wi-Fi` · `Guest`**), live device count badge, and a prominent **Manage Router** tile on **Home**. Duplicate forms removed from **Settings**.
+- **Smart Router Login Guide (`RouterLoginGuide`):** Auto-detects router brand from live gateway IP, HTTP banner, and BSSID OUI (including **JioFiber**, **Airtel/Nokia/Huawei/ZTE**, **TP-Link**, **Netgear**, **D-Link**, **Tenda**, **ASUS**, **OpenWrt/LuCI**, **GL.iNet**, **UniFi**), showing exact admin URL, copyable common User ID, router-sticker password hint, and step-by-step login instructions.
+- **Hardened Built-In Admin Portal (`RouterWebPortalDialog`):** Opens your router's real admin page **right inside WavePulse** with 1-tap copy helper chips (`Copy URL`, `Copy User`, `Open in Browser`). Strictly locked to the connected private LAN gateway host — blocks external sites, disables file/content/geo access, and never silently bypasses TLS certificate errors.
+- **Real OpenWrt & REST API Upgrades:** Added real `updateWifiConfig` (auto-discovers `wifi-iface` / radio / guest sections via `ubus`) and `setGuestWifiEnabled` for **OpenWrt** and **Custom REST** bridges (`POST /wifi/guest`), plus **Disconnect/Reconnect**, **Pause**, **Speed Limits**, **Wake-on-LAN**, and **Auto-Pick Least-Crowded Channel** — hiding unnecessary technical clutter behind collapsible toggles.
+
+---
+
+## Included from `v2.5.1` (Hotfix: Cyber Theme & HUD/Console Crash Fix)
 
 - **Fixed Negative Corner-Radius Crash:** Switching from **Rounded** (`22–30.dp`) to **HUD** / **Console** (`2–8.dp` / `0.dp` pressed) caused M3 Expressive's underdamped `fastSpatialSpec` (`dampingRatio = 0.6f`, `9.48%` overshoot) to drive animated corner radii below `0.dp`, throwing `IllegalArgumentException: Corner size in Px can't be negative`. Replaced all animated corner/elevation/padding springs with critically damped (`Spring.DampingRatioNoBouncy`) springs and explicit `.coerceAtLeast(0.dp)` clamping.
 - **Fixed Cold-Start Theme Flash & Relaunch Crash Loop:** Added `preferencesLoaded` gating so the UI renders straight into your saved theme and layout once DataStore emits instead of starting on default `Expressive / Rounded` and springing on every boot.

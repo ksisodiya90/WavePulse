@@ -299,12 +299,12 @@ fun PulseDashboardScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickActionTile(
-                        icon = Icons.Rounded.Devices,
-                        label = "Scan Devices",
-                        subtitle = "See who is connected",
+                        icon = Icons.Rounded.Router,
+                        label = "Manage Router",
+                        subtitle = if (state.routerConnected) "Logged in · ${state.devices.size} devices" else "Login, devices & Wi-Fi",
                         tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.weight(1f),
-                        onClick = { haptics.pulseWave(); onScanLan(); onNavigateTab(AppTab.DEVICES) }
+                        onClick = { haptics.pulseWave(); onNavigateTab(AppTab.ROUTER) }
                     )
                     QuickActionTile(
                         icon = Icons.Rounded.TrackChanges,

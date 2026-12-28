@@ -90,6 +90,7 @@ import app.wavepulse.wifi.ui.screens.ChannelAnalyzerScreen
 import app.wavepulse.wifi.ui.screens.ConfigScreen
 import app.wavepulse.wifi.ui.screens.DevicesScreen
 import app.wavepulse.wifi.ui.screens.PulseDashboardScreen
+import app.wavepulse.wifi.ui.screens.RouterHubScreen
 import app.wavepulse.wifi.ui.screens.SpeedTestScreen
 import app.wavepulse.wifi.ui.screens.ToolsScreen
 import app.wavepulse.wifi.ui.theme.WavePulseTheme
@@ -228,6 +229,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
     ) {
         CompositionLocalProvider(LocalWaveHaptics provides haptics) {
             val pulseListState = rememberLazyListState()
+            val routerListState = rememberLazyListState()
             val devicesListState = rememberLazyListState()
             val speedListState = rememberLazyListState()
             val analyzeListState = rememberLazyListState()
@@ -235,7 +237,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
             val configListState = rememberLazyListState()
             val activeListState = when (state.activeTab) {
                 AppTab.PULSE -> pulseListState
-                AppTab.DEVICES -> devicesListState
+                AppTab.ROUTER, AppTab.DEVICES -> routerListState
                 AppTab.ANALYZE -> analyzeListState
                 AppTab.TOOLS -> toolsListState
                 AppTab.CONFIG -> configListState
@@ -305,7 +307,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
 
             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val hasScanFab = state.activeTab == AppTab.DEVICES || state.activeTab == AppTab.ANALYZE
+            val hasScanFab = state.activeTab == AppTab.ANALYZE
             val contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -371,10 +373,13 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onScanLan = vm::runLanDiscovery,
                             onRefreshWifi = { vm.refreshAll(userInitiated = true) }
                         )
-                        AppTab.DEVICES -> DevicesScreen(
+                        AppTab.ROUTER, AppTab.DEVICES -> RouterHubScreen(
                             state = state,
-                            listState = devicesListState,
+                            listState = routerListState,
                             contentPadding = contentPadding,
+                            onSelectSection = vm::selectRouterSection,
+                            onSaveRouterProfile = vm::saveRouterProfile,
+                            onDisconnectRouter = vm::disconnectRouter,
                             onScanLan = vm::runLanDiscovery,
                             onAddDevice = vm::addDevice,
                             onRemoveDevice = vm::removeDevice,
@@ -383,7 +388,17 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onPauseDevice = vm::pauseDevice,
                             onUpdateMeta = vm::updateDeviceMeta,
                             onWakeDevice = vm::wakeDevice,
-                            onPortScanDevice = { ip -> vm.selectTab(AppTab.TOOLS); vm.runPortScan(ip) }
+                            onPortScanDevice = { ip -> vm.selectTab(AppTab.TOOLS); vm.runPortScan(ip) },
+                            onApplyWifiConfig = vm::applyRouterConfig,
+                            onSetGuestWifiEnabled = vm::setGuestWifiEnabled,
+                            onRollbackConfig = vm::rollbackConfig,
+                            onSuggestWifiProfile = vm::suggestWifiProfile,
+                            onRebootRouter = vm::rebootRouter,
+                            onShareQr = { s, p, sec, h -> qrSheet = QrSheetData(s, p, sec, h) },
+                            onToggleSchedule = vm::toggleSchedule,
+                            onAddSchedule = vm::addSchedule,
+                            onDeleteSchedule = vm::deleteSchedule,
+                            onShowMessage = vm::showExternalMessage
                         )
                         AppTab.ANALYZE -> ChannelAnalyzerScreen(
                             state = state,
@@ -441,7 +456,8 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onUiStyleChange = vm::updateUiStyle,
                             onScanlinesChange = vm::updateScanlines,
                             onNeonBorderGlowChange = vm::updateNeonBorderGlow,
-                            onShowLiveConsoleChange = vm::updateShowLiveConsole
+                            onShowLiveConsoleChange = vm::updateShowLiveConsole,
+                            onOpenRouterHub = { vm.selectTab(AppTab.ROUTER) }
                         )
                         AppTab.SPEED -> PulseDashboardScreen(
                             state = state,
@@ -483,15 +499,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
 
-                if (state.activeTab == AppTab.DEVICES) {
-                    PinnedScanFab(
-                        label = "Scan Devices",
-                        isScanning = state.isScanning,
-                        visible = chromeVisible && !speedTestOpen,
-                        onClick = vm::runLanDiscovery,
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                    )
-                } else if (state.activeTab == AppTab.ANALYZE) {
+                if (state.activeTab == AppTab.ANALYZE) {
                     PinnedScanFab(
                         label = "Scan Networks",
                         isScanning = state.isScanning,

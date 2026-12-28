@@ -142,7 +142,8 @@ fun ConfigScreen(
     onUiStyleChange: (UiStyle) -> Unit,
     onScanlinesChange: (Boolean) -> Unit,
     onNeonBorderGlowChange: (Boolean) -> Unit,
-    onShowLiveConsoleChange: (Boolean) -> Unit
+    onShowLiveConsoleChange: (Boolean) -> Unit,
+    onOpenRouterHub: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptics = LocalWaveHaptics.current
@@ -356,204 +357,32 @@ fun ConfigScreen(
             }
         }
 
-        // 3. Router Connection
+        // 3. Router Control Center shortcut (all router login, devices, Wi-Fi & guest settings live in the Router tab)
         item {
-            SectionHeader("Router Connection", "Link your router directly over local Wi-Fi")
+            SectionHeader("Router & Wi-Fi Controls", "All login steps, devices, Wi-Fi & guest controls live in one tab")
             Spacer(Modifier.height(4.dp))
-            ExpressiveCard(cornerRadius = 26.dp) {
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RouterAdapterMode.entries.forEach { mode ->
-                        FilterChip(selected = draftProfile.mode == mode, onClick = { haptics.navSelect(); draftProfile = draftProfile.copy(mode = mode) }, label = { Text(mode.label) }, shape = CircleShape)
+            ExpressiveCard(cornerRadius = 26.dp, onClick = { onOpenRouterHub() }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Router, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Open Router Control Center", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (state.routerConnected) "Logged in · manage devices, Wi-Fi, guest & reboot"
+                            else "Login guide, built-in admin portal, devices, Wi-Fi & guest",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                when (draftProfile.mode) {
-                    RouterAdapterMode.NONE -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                "You are viewing live data directly from your phone. To block devices, limit speeds, or change channels automatically, link OpenWrt or a Custom API.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val gw = state.wifiInfo?.gatewayIp
-                            if (!gw.isNullOrBlank() && NetworkFormatters.isValidIpv4(gw)) {
-                                FilledTonalButton(
-                                    onClick = { haptics.tap(); runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$gw"))) } },
-                                    shape = CircleShape
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp)); Text("Open Router Page ($gw)")
-                                }
-                            }
-                        }
-                    }
-                    RouterAdapterMode.OPENWRT -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = draftProfile.host, onValueChange = { draftProfile = draftProfile.copy(host = it) }, label = { Text("Router IP Address") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = draftProfile.username, onValueChange = { draftProfile = draftProfile.copy(username = it) }, label = { Text("Username") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = draftProfile.apiToken, onValueChange = { draftProfile = draftProfile.copy(apiToken = it) }, label = { Text("Router Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                    RouterAdapterMode.CUSTOM_REST -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = draftProfile.customBaseUrl,
-                                onValueChange = { draftProfile = draftProfile.copy(customBaseUrl = it) },
-                                label = { Text("Router API Address (URL)") },
-                                placeholder = { Text("http://192.168.1.1:8080/api") },
-                                supportingText = {
-                                    val url = draftProfile.customBaseUrl.trim()
-                                    if (url.startsWith("http://", true) && !NetworkFormatters.isPrivateLanHost(url)) {
-                                        Text("Use https:// outside your home Wi-Fi", color = waveColors.bad)
-                                    }
-                                },
-                                isError = draftProfile.customBaseUrl.trim().let {
-                                    it.isNotEmpty() && (!NetworkFormatters.isSafeHttpUrl(it) ||
-                                        (it.startsWith("http://", true) && !NetworkFormatters.isPrivateLanHost(it)))
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(value = draftProfile.apiToken, onValueChange = { draftProfile = draftProfile.copy(apiToken = it) }, label = { Text("Access Token (Optional)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        state.routerStatusMessage ?: "Private local mode",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(onClick = { haptics.success(); onSaveRouterProfile(draftProfile) }, shape = CircleShape) {
-                        Icon(Icons.Rounded.Router, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp)); Text("Connect")
-                    }
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 }
             }
         }
 
-        // 4. Wi-Fi Network Settings
-        item {
-            SectionHeader("Wi-Fi Network Settings", "Preview changes before applying or copy commands")
-            Spacer(Modifier.height(4.dp))
-            ExpressiveCard(cornerRadius = 26.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = draftConfig.ssid, onValueChange = { draftConfig = draftConfig.copy(ssid = it) }, label = { Text("Wi-Fi Name") }, leadingIcon = { Icon(Icons.Rounded.Wifi, null) }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        value = draftConfig.password,
-                        onValueChange = { draftConfig = draftConfig.copy(password = it) },
-                        label = { Text("Wi-Fi Password") },
-                        singleLine = true,
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = { IconButton(onClick = { haptics.tap(); showPassword = !showPassword }) { Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Show password") } },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Security Type", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("WPA3-SAE / WPA2", "WPA3-SAE", "WPA2-PSK", "Open").forEach { sec ->
-                            FilterChip(selected = draftConfig.security == sec, onClick = { draftConfig = draftConfig.copy(security = sec) }, label = { Text(sec) }, shape = CircleShape)
-                        }
-                    }
-                    Text("2.4 GHz Channel (Best: 1, 6, or 11)", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 6, 11).forEach { ch ->
-                            FilterChip(selected = draftConfig.channel24 == ch, onClick = { haptics.sliderDetent(); draftConfig = draftConfig.copy(channel24 = ch) }, label = { Text("Channel $ch") }, shape = CircleShape)
-                        }
-                    }
-                    Text("5 GHz Channel & Width", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf(36, 40, 44, 48, 149, 157).forEach { ch ->
-                            FilterChip(selected = draftConfig.channel5 == ch, onClick = { haptics.sliderDetent(); draftConfig = draftConfig.copy(channel5 = ch) }, label = { Text("Ch $ch") }, shape = CircleShape)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(20, 40, 80, 160).forEach { w ->
-                            FilterChip(selected = draftConfig.channelWidth5Mhz == w, onClick = { haptics.sliderDetent(); draftConfig = draftConfig.copy(channelWidth5Mhz = w) }, label = { Text("$w MHz") }, shape = CircleShape)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Signal Power", style = MaterialTheme.typography.labelLarge)
-                        Text("${draftConfig.txPowerPercent}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    }
-                    Slider(value = draftConfig.txPowerPercent.toFloat(), onValueChange = {
-                        val p = it.roundToInt(); draftConfig = draftConfig.copy(txPowerPercent = p)
-                        if (p / 10 != txPowerDetent) { txPowerDetent = p / 10; haptics.sliderDetent() }
-                    }, valueRange = 25f..100f)
-
-                    SwitchRow("Combine 2.4 & 5 GHz", draftConfig.bandSteering) { draftConfig = draftConfig.copy(bandSteering = it) }
-                    SwitchRow("Hide Network Name", draftConfig.hiddenSsid) { draftConfig = draftConfig.copy(hiddenSsid = it) }
-                    SwitchRow("Keep Guests Separate", draftConfig.guestIsolated) { draftConfig = draftConfig.copy(guestIsolated = it) }
-
-                    OutlinedTextField(
-                        value = draftConfig.guestPassword,
-                        onValueChange = { draftConfig = draftConfig.copy(guestPassword = it) },
-                        label = { Text("Guest Wi-Fi Password") },
-                        singleLine = true,
-                        visualTransformation = if (showGuestPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = { IconButton(onClick = { showGuestPassword = !showGuestPassword }) { Icon(if (showGuestPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Show guest password") } },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = { haptics.tap(); showDryRunDialog = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(18.dp)) {
-                            Text("Preview & Save")
-                        }
-                        OutlinedButton(onClick = { haptics.blockOrAlert(); showRebootDialog = true }, shape = RoundedCornerShape(18.dp)) {
-                            Icon(Icons.Rounded.RestartAlt, null, tint = waveColors.bad, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Restart", color = waveColors.bad)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        FilledTonalButton(
-                            onClick = {
-                                haptics.success()
-                                onSuggestWifiProfile(draftConfig.ssid, draftConfig.password, draftConfig.security, draftConfig.hiddenSsid)
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp)
-                        ) { Text("Save to Phone") }
-                        OutlinedButton(
-                            onClick = { haptics.tap(); onShareGuestQr(draftConfig.guestSsid.ifBlank { "${draftConfig.ssid}-Guest" }, draftConfig.guestPassword) },
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp)); Text("Guest QR")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Change History
-        if (state.configAudit.isNotEmpty()) {
-            item { SectionHeader("Change History", "Saved on your phone so you can undo anytime") }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.configAudit.take(5).forEach { entry ->
-                        ExpressiveCard(cornerRadius = 22.dp) {
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(entry.summary, style = MaterialTheme.typography.titleSmall)
-                                    Text("${dateFmt.format(Date(entry.timestampMs))} · ${entry.adapterName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (entry.diffText.isNotBlank()) {
-                                        Text(entry.diffText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                TextButton(onClick = { haptics.tap(); onRollbackConfig(entry) }) { Text("Undo") }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6. Saved Data & Backup
+        // 4. Saved Data & Backup
         item {
             SectionHeader("Saved Data & Backup", "Stored privately on this phone · encrypted .wpb backup")
             Spacer(Modifier.height(4.dp))
@@ -583,39 +412,6 @@ fun ConfigScreen(
                 OutlinedButton(onClick = { haptics.blockOrAlert(); onClearLocalHistory() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Icon(Icons.Rounded.History, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp)); Text("Clear Scan History")
-                }
-            }
-        }
-
-        // 7. Wi-Fi Pause Schedules
-        item {
-            SectionHeader(
-                title = "Wi-Fi Pause Schedules",
-                subtitle = "Needs a connected router to pause automatically",
-                trailing = {
-                    FilledTonalButton(onClick = { haptics.tap(); showScheduleDialog = true }, shape = CircleShape) {
-                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp)); Text("Add")
-                    }
-                }
-            )
-            if (state.preferences.schedules.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.preferences.schedules.forEach { sched ->
-                        ExpressiveCard(cornerRadius = 22.dp) {
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(sched.label, style = MaterialTheme.typography.titleSmall)
-                                    Text("${NetworkFormatters.formatScheduleTime(sched.startHour, sched.startMinute)} – ${NetworkFormatters.formatScheduleTime(sched.endHour, sched.endMinute)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(checked = sched.enabled, onCheckedChange = { onToggleSchedule(sched) })
-                                IconButton(onClick = { onDeleteSchedule(sched.id) }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = waveColors.bad) }
-                            }
-                        }
-                    }
                 }
             }
         }

@@ -4,11 +4,19 @@ import kotlinx.serialization.Serializable
 
 enum class AppTab(val label: String) {
     PULSE("Home"),
+    ROUTER("Router"),
     DEVICES("Devices"),
     SPEED("Speed"),
     ANALYZE("Channels"),
     TOOLS("Tools"),
     CONFIG("Settings")
+}
+
+enum class RouterHubSection(val label: String) {
+    LOGIN("Login"),
+    DEVICES("Devices"),
+    WIFI("Wi-Fi"),
+    GUEST("Guest")
 }
 
 @Serializable
@@ -498,6 +506,7 @@ data class AppPreferences(
 
 data class WavePulseUiState(
     val activeTab: AppTab = AppTab.PULSE,
+    val activeRouterSection: RouterHubSection = RouterHubSection.LOGIN,
     val preferences: AppPreferences = AppPreferences(),
     val preferencesLoaded: Boolean = false,
     val readiness: WifiReadiness = WifiReadiness(),

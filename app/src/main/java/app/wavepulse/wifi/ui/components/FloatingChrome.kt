@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.BarChart
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
@@ -443,10 +445,10 @@ private data class NavDestination(
     val isPrime: Boolean = false
 )
 
-// 4-tab floating navigation pill (Speed Test is now the detached big circular button at the end)
+// 4-tab floating navigation pill (Speed Test is the detached big circular button at the end)
 private val NavDestinations = listOf(
     NavDestination(AppTab.PULSE, Icons.Rounded.Home, Icons.Outlined.Home),
-    NavDestination(AppTab.DEVICES, Icons.Rounded.Devices, Icons.Outlined.Devices),
+    NavDestination(AppTab.ROUTER, Icons.Rounded.Router, Icons.Outlined.Router),
     NavDestination(AppTab.ANALYZE, Icons.Rounded.BarChart, Icons.Outlined.BarChart),
     NavDestination(AppTab.TOOLS, Icons.Rounded.Build, Icons.Outlined.Build)
 )
@@ -607,7 +609,7 @@ fun FloatingNavBar(
                                         .size(23.dp)
                                         .scale(iconPop)
                                 )
-                                if (dest.tab == AppTab.DEVICES && deviceCount > 0) {
+                                if (dest.tab == AppTab.ROUTER && deviceCount > 0) {
                                     val countText = if (deviceCount > 99) "99+" else "$deviceCount"
                                     Box(
                                         modifier = Modifier

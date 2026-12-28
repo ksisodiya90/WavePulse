@@ -25,6 +25,8 @@ import app.wavepulse.wifi.model.OutageEvent
 import app.wavepulse.wifi.model.ParentalSchedule
 import app.wavepulse.wifi.model.PingSample
 import app.wavepulse.wifi.model.RoamingEvent
+import app.wavepulse.wifi.model.RouterAdapterMode
+import app.wavepulse.wifi.model.RouterHubSection
 import app.wavepulse.wifi.model.RouterProfile
 import app.wavepulse.wifi.model.RouterWifiConfig
 import app.wavepulse.wifi.model.ThemeMode
@@ -290,7 +292,15 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectTab(tab: AppTab) {
-        _uiState.update { it.copy(activeTab = tab) }
+        if (tab == AppTab.DEVICES) {
+            _uiState.update { it.copy(activeTab = AppTab.ROUTER, activeRouterSection = RouterHubSection.DEVICES) }
+        } else {
+            _uiState.update { it.copy(activeTab = tab) }
+        }
+    }
+
+    fun selectRouterSection(section: RouterHubSection) {
+        _uiState.update { it.copy(activeRouterSection = section) }
     }
 
     fun onPermissionsChanged() {
@@ -953,6 +963,42 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { repo.prefs.update { it.copy(showLiveConsole = enabled) } }
     }
 
+    fun setGuestWifiEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            when (val res = repo.currentAdapter().setGuestWifiEnabled(enabled)) {
+                is AdapterResult.Success -> {
+                    _uiState.update { st ->
+                        st.copy(
+                            routerConfig = st.routerConfig.copy(guestEnabled = enabled),
+                            toastMessage = res.note ?: if (enabled) "Guest Wi-Fi turned on" else "Guest Wi-Fi blocked"
+                        )
+                    }
+                    appendConsoleLog("RTR", if (enabled) "Guest Wi-Fi enabled" else "Guest Wi-Fi blocked")
+                }
+                is AdapterResult.Failure -> {
+                    showToast(res.reason)
+                    appendConsoleLog("RTR", "Guest toggle needs router API login or Admin Portal")
+                }
+            }
+        }
+    }
+
+    fun disconnectRouter() {
+        viewModelScope.launch {
+            repo.prefs.update { it.copy(routerProfile = RouterProfile()) }
+            repo.adapterFor(RouterProfile())
+            _uiState.update {
+                it.copy(
+                    routerConnected = false,
+                    routerStatusMessage = "Logged out — using local mode",
+                    activeRouterSection = RouterHubSection.LOGIN,
+                    toastMessage = "Logged out of router API"
+                )
+            }
+            appendConsoleLog("RTR", "Disconnected from router API")
+        }
+    }
+
     fun saveRouterProfile(profile: RouterProfile) {
         viewModelScope.launch {
             repo.prefs.update { it.copy(routerProfile = profile) }
@@ -960,11 +1006,16 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             if (!adapter.isConfigured) {
                 showToast("Local-first mode — no router API linked")
             } else {
-                val res = adapter.testConnection()
-                showToast(when (res) {
-                    is AdapterResult.Success -> res.data
-                    is AdapterResult.Failure -> res.reason
-                })
+                when (val res = adapter.testConnection()) {
+                    is AdapterResult.Success -> {
+                        appendConsoleLog("RTR", res.data)
+                        _uiState.update { it.copy(activeRouterSection = RouterHubSection.DEVICES, toastMessage = res.data) }
+                    }
+                    is AdapterResult.Failure -> {
+                        appendConsoleLog("RTR", "Login failed: ${res.reason.take(60)}")
+                        showToast(res.reason)
+                    }
+                }
             }
             refreshAll(userInitiated = false)
         }

@@ -42,6 +42,7 @@ interface RouterAdapter {
     suspend fun pauseDevice(mac: String, durationMinutes: Int?): AdapterResult<Unit>
     suspend fun fetchWifiConfig(): AdapterResult<RouterWifiConfig>
     suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig>
+    suspend fun setGuestWifiEnabled(enabled: Boolean): AdapterResult<Unit>
     suspend fun rebootRouter(): AdapterResult<Unit>
 }
 
@@ -54,7 +55,7 @@ class UnlinkedRouterAdapter : RouterAdapter {
     override val displayName = "No Router API Linked"
     override val isConfigured = false
 
-    private val msg = "Connect OpenWrt or a Custom REST API in Config (or tap Open Router Admin)"
+    private val msg = "Log in with OpenWrt/REST API (or tap Open Admin Portal) in the Router tab"
 
     override suspend fun testConnection(): AdapterResult<String> = AdapterResult.Failure(msg)
     override suspend fun fetchClients(): AdapterResult<List<NetworkDevice>> = AdapterResult.Success(emptyList())
@@ -70,6 +71,7 @@ class UnlinkedRouterAdapter : RouterAdapter {
     override suspend fun pauseDevice(mac: String, durationMinutes: Int?): AdapterResult<Unit> = AdapterResult.Failure(msg)
     override suspend fun fetchWifiConfig(): AdapterResult<RouterWifiConfig> = AdapterResult.Failure(msg)
     override suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig> = AdapterResult.Failure(msg)
+    override suspend fun setGuestWifiEnabled(enabled: Boolean): AdapterResult<Unit> = AdapterResult.Failure(msg)
     override suspend fun rebootRouter(): AdapterResult<Unit> = AdapterResult.Failure(msg)
 }
 
@@ -258,14 +260,28 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
         val res = ubusCall("uci", "get", buildJsonObject { put("config", "wireless") })
         if (res is AdapterResult.Success) {
             val values = res.data.getOrNull(1)?.jsonObject?.get("values")?.jsonObject
-            val iface = values?.values?.firstOrNull {
-                runCatching { it.jsonObject[".type"]?.jsonPrimitive?.content == "wifi-iface" }.getOrDefault(false)
-            }?.jsonObject
-            if (iface != null) {
-                cachedConfig = cachedConfig.copy(
-                    ssid = iface["ssid"]?.jsonPrimitive?.content ?: cachedConfig.ssid,
-                    password = iface["key"]?.jsonPrimitive?.content ?: cachedConfig.password
-                )
+            if (values != null) {
+                val ifaces = values.entries.mapNotNull { (name, el) ->
+                    val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                    if (obj[".type"]?.jsonPrimitive?.content == "wifi-iface") name to obj else null
+                }
+                val primary = ifaces.firstOrNull { (name, obj) ->
+                    !name.contains("guest", true) && obj["network"]?.jsonPrimitive?.content?.contains("guest", true) != true
+                }?.second ?: ifaces.firstOrNull()?.second
+                val guest = ifaces.firstOrNull { (name, obj) ->
+                    name.contains("guest", true) || obj["network"]?.jsonPrimitive?.content?.contains("guest", true) == true
+                }?.second
+                if (primary != null) {
+                    cachedConfig = cachedConfig.copy(
+                        ssid = primary["ssid"]?.jsonPrimitive?.content ?: cachedConfig.ssid,
+                        password = primary["key"]?.jsonPrimitive?.content ?: cachedConfig.password,
+                        hiddenSsid = primary["hidden"]?.jsonPrimitive?.content == "1",
+                        guestEnabled = guest?.let { it["disabled"]?.jsonPrimitive?.content != "1" } ?: cachedConfig.guestEnabled,
+                        guestSsid = guest?.get("ssid")?.jsonPrimitive?.content ?: cachedConfig.guestSsid,
+                        guestPassword = guest?.get("key")?.jsonPrimitive?.content ?: cachedConfig.guestPassword,
+                        guestIsolated = guest?.get("isolate")?.jsonPrimitive?.content == "1"
+                    )
+                }
             }
         }
         return AdapterResult.Success(cachedConfig)
@@ -273,7 +289,111 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
 
     override suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig> {
         if (ensureSession() is AdapterResult.Failure) return AdapterResult.Failure("OpenWrt login required")
-        return AdapterResult.Failure("Wireless commit requires selecting your radio section (radio0/radio1) in LuCI")
+        val getRes = ubusCall("uci", "get", buildJsonObject { put("config", "wireless") })
+        if (getRes is AdapterResult.Failure) return getRes
+        val values = (getRes as AdapterResult.Success).data.getOrNull(1)?.jsonObject?.get("values")?.jsonObject
+            ?: return AdapterResult.Failure("No wireless config returned by OpenWrt")
+
+        val ifaces = values.entries.mapNotNull { (name, el) ->
+            val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            if (obj[".type"]?.jsonPrimitive?.content == "wifi-iface") name to obj else null
+        }
+        val primaryEntry = ifaces.firstOrNull { (name, obj) ->
+            !name.contains("guest", true) && obj["network"]?.jsonPrimitive?.content?.contains("guest", true) != true
+        } ?: return AdapterResult.Failure("No primary wifi-iface found — configure in LuCI")
+
+        val enc = when {
+            config.security.contains("Open", true) -> "none"
+            config.security.contains("WPA3", true) && config.security.contains("WPA2", true) -> "sae-mixed"
+            config.security.contains("WPA3", true) -> "sae"
+            else -> "psk2"
+        }
+        val ifaceVals = buildJsonObject {
+            put("ssid", config.ssid)
+            if (enc != "none" && config.password.isNotBlank()) put("key", config.password)
+            put("encryption", enc)
+            put("hidden", if (config.hiddenSsid) "1" else "0")
+        }
+        val setIface = ubusCall(
+            "uci",
+            "set",
+            buildJsonObject {
+                put("config", "wireless")
+                put("section", primaryEntry.first)
+                put("values", ifaceVals)
+            }
+        )
+        if (setIface is AdapterResult.Failure) return setIface
+
+        val radioName = primaryEntry.second["device"]?.jsonPrimitive?.content
+        if (!radioName.isNullOrBlank()) {
+            ubusCall(
+                "uci",
+                "set",
+                buildJsonObject {
+                    put("config", "wireless")
+                    put("section", radioName)
+                    put("values", buildJsonObject {
+                        put("channel", if (radioName.contains("1")) config.channel5.toString() else config.channel24.toString())
+                    })
+                }
+            )
+        }
+
+        val guestEntry = ifaces.firstOrNull { (name, obj) ->
+            name.contains("guest", true) || obj["network"]?.jsonPrimitive?.content?.contains("guest", true) == true
+        }
+        if (guestEntry != null) {
+            ubusCall(
+                "uci",
+                "set",
+                buildJsonObject {
+                    put("config", "wireless")
+                    put("section", guestEntry.first)
+                    put("values", buildJsonObject {
+                        put("disabled", if (config.guestEnabled) "0" else "1")
+                        if (config.guestSsid.isNotBlank()) put("ssid", config.guestSsid)
+                        if (config.guestPassword.isNotBlank()) put("key", config.guestPassword)
+                        put("isolate", if (config.guestIsolated) "1" else "0")
+                    })
+                }
+            )
+        }
+
+        val commit = ubusCall("uci", "commit", buildJsonObject { put("config", "wireless") })
+        if (commit is AdapterResult.Failure) return commit
+        ubusCall("network", "reload", buildJsonObject {})
+        cachedConfig = config
+        return AdapterResult.Success(config, "Applied to OpenWrt (${primaryEntry.first}) & reloading Wi-Fi")
+    }
+
+    override suspend fun setGuestWifiEnabled(enabled: Boolean): AdapterResult<Unit> {
+        if (ensureSession() is AdapterResult.Failure) return AdapterResult.Failure("OpenWrt login required")
+        val getRes = ubusCall("uci", "get", buildJsonObject { put("config", "wireless") })
+        if (getRes is AdapterResult.Failure) return getRes
+        val values = (getRes as AdapterResult.Success).data.getOrNull(1)?.jsonObject?.get("values")?.jsonObject
+            ?: return AdapterResult.Failure("No wireless config returned by OpenWrt")
+        val guestName = values.entries.firstOrNull { (name, el) ->
+            val obj = runCatching { el.jsonObject }.getOrNull()
+            obj?.get(".type")?.jsonPrimitive?.content == "wifi-iface" &&
+                (name.contains("guest", true) || obj["network"]?.jsonPrimitive?.content?.contains("guest", true) == true)
+        }?.key ?: return AdapterResult.Failure("No guest Wi-Fi interface found on this OpenWrt router")
+
+        val setRes = ubusCall(
+            "uci",
+            "set",
+            buildJsonObject {
+                put("config", "wireless")
+                put("section", guestName)
+                put("values", buildJsonObject { put("disabled", if (enabled) "0" else "1") })
+            }
+        )
+        if (setRes is AdapterResult.Failure) return setRes
+        val commit = ubusCall("uci", "commit", buildJsonObject { put("config", "wireless") })
+        if (commit is AdapterResult.Failure) return commit
+        ubusCall("network", "reload", buildJsonObject {})
+        cachedConfig = cachedConfig.copy(guestEnabled = enabled)
+        return AdapterResult.Success(Unit, if (enabled) "Guest Wi-Fi enabled ($guestName)" else "Guest Wi-Fi blocked ($guestName)")
     }
 
     override suspend fun rebootRouter(): AdapterResult<Unit> {
@@ -456,6 +576,17 @@ class GenericRestRouterAdapter(private val profile: RouterProfile) : RouterAdapt
             is AdapterResult.Success -> {
                 cachedConfig = config
                 AdapterResult.Success(config, "Synced to REST bridge")
+            }
+        }
+    }
+
+    override suspend fun setGuestWifiEnabled(enabled: Boolean): AdapterResult<Unit> {
+        val body = buildJsonObject { put("enabled", enabled) }.toString()
+        return when (val res = request("POST", "/wifi/guest", body)) {
+            is AdapterResult.Failure -> res
+            is AdapterResult.Success -> {
+                cachedConfig = cachedConfig.copy(guestEnabled = enabled)
+                AdapterResult.Success(Unit, if (enabled) "Guest Wi-Fi enabled" else "Guest Wi-Fi blocked")
             }
         }
     }

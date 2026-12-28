@@ -1,0 +1,1478 @@
+package app.wavepulse.wifi.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.PersonOff
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wavepulse.wifi.domain.ConfigDiffEngine
+import app.wavepulse.wifi.domain.NetworkFormatters
+import app.wavepulse.wifi.domain.RouterLoginGuide
+import app.wavepulse.wifi.model.ConfigAuditEntry
+import app.wavepulse.wifi.model.DeviceCategory
+import app.wavepulse.wifi.model.NetworkDevice
+import app.wavepulse.wifi.model.ParentalSchedule
+import app.wavepulse.wifi.model.RouterAdapterMode
+import app.wavepulse.wifi.model.RouterHubSection
+import app.wavepulse.wifi.model.RouterProfile
+import app.wavepulse.wifi.model.RouterWifiConfig
+import app.wavepulse.wifi.model.UiStyle
+import app.wavepulse.wifi.model.WavePulseUiState
+import app.wavepulse.wifi.ui.components.ExpressiveCard
+import app.wavepulse.wifi.ui.components.RouterWebPortalDialog
+import app.wavepulse.wifi.ui.components.ScreenTitleHeader
+import app.wavepulse.wifi.ui.components.SectionHeader
+import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
+import app.wavepulse.wifi.ui.theme.LocalWaveColors
+import app.wavepulse.wifi.ui.theme.LocalWaveStyle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.roundToInt
+
+private enum class RouterDeviceFilter(val label: String) {
+    ALL("All"),
+    ONLINE("Online"),
+    BLOCKED("Blocked"),
+    GUEST("Guest"),
+    UNKNOWN("Unknown")
+}
+
+/**
+ * Unified Router Control Center combining:
+ * - Login: Auto-detected brand, URL, sticker ID/password hints, step-by-step guide, built-in Admin WebView, Direct OpenWrt/REST Login
+ * - Devices: Scan, Add, Disconnect/Block, Reconnect, Pause, Speed Limit, Wake-on-LAN, collapsible details
+ * - Wi-Fi: SSID, Password, Security, Channel, Power, Hide, Band Steering, QR, Save to Phone, collapsible Advanced & Undo
+ * - Guest: Guest Wi-Fi On/Off (Block Guest), Guest Name/Password/Isolation/Cap, Pause Schedules, Restart Router
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun RouterHubScreen(
+    state: WavePulseUiState,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+    onSelectSection: (RouterHubSection) -> Unit,
+    onSaveRouterProfile: (RouterProfile) -> Unit,
+    onDisconnectRouter: () -> Unit,
+    onScanLan: () -> Unit,
+    onAddDevice: (name: String, mac: String, category: DeviceCategory, isGuest: Boolean) -> Unit,
+    onRemoveDevice: (NetworkDevice) -> Unit,
+    onToggleBlocked: (NetworkDevice) -> Unit,
+    onSetBandwidthLimit: (NetworkDevice, Int?, Int?) -> Unit,
+    onPauseDevice: (NetworkDevice, Int?) -> Unit,
+    onUpdateMeta: (NetworkDevice, String, String, Boolean, DeviceCategory, String, String, String) -> Unit,
+    onWakeDevice: (NetworkDevice) -> Unit,
+    onPortScanDevice: (String) -> Unit,
+    onApplyWifiConfig: (RouterWifiConfig) -> Unit,
+    onSetGuestWifiEnabled: (Boolean) -> Unit,
+    onRollbackConfig: (ConfigAuditEntry) -> Unit,
+    onSuggestWifiProfile: (ssid: String, password: String, security: String, hidden: Boolean) -> Unit,
+    onRebootRouter: () -> Unit,
+    onShareQr: (ssid: String, password: String, security: String, hidden: Boolean) -> Unit,
+    onToggleSchedule: (ParentalSchedule) -> Unit,
+    onAddSchedule: (ParentalSchedule) -> Unit,
+    onDeleteSchedule: (String) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val haptics = LocalWaveHaptics.current
+    val waveColors = LocalWaveColors.current
+    val style = LocalWaveStyle.current
+    val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+
+    val wifi = state.wifiInfo
+    val loginHint = remember(wifi?.gatewayIp, wifi?.gatewayBanner, wifi?.bssid) {
+        RouterLoginGuide.build(wifi?.gatewayIp, wifi?.gatewayBanner, wifi?.bssid)
+    }
+
+    var showPortal by remember { mutableStateOf(false) }
+    var draftProfile by remember { mutableStateOf(state.preferences.routerProfile) }
+    var draftConfig by remember { mutableStateOf(state.routerConfig) }
+    var showApiForm by remember { mutableStateOf(state.preferences.routerProfile.mode != RouterAdapterMode.NONE) }
+    var showApiPassword by remember { mutableStateOf(false) }
+    var showSteps by remember { mutableStateOf(!state.routerConnected) }
+    var showWhyPortal by remember { mutableStateOf(false) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var deviceFilter by remember { mutableStateOf(RouterDeviceFilter.ALL) }
+    var selectedDevice by remember { mutableStateOf<NetworkDevice?>(null) }
+    var showAddDeviceDialog by remember { mutableStateOf(false) }
+
+    var showWifiPassword by remember { mutableStateOf(false) }
+    var showGuestPassword by remember { mutableStateOf(false) }
+    var showAdvancedWifi by remember { mutableStateOf(false) }
+    var showDryRunDialog by remember { mutableStateOf(false) }
+    var showRebootDialog by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var txDetent by remember { mutableIntStateOf(draftConfig.txPowerPercent / 10) }
+
+    LaunchedEffect(state.preferences.routerProfile) {
+        draftProfile = state.preferences.routerProfile
+        if (draftProfile.mode != RouterAdapterMode.NONE) showApiForm = true
+    }
+    LaunchedEffect(wifi?.gatewayIp) {
+        if (draftProfile.host.isBlank() && !wifi?.gatewayIp.isNullOrBlank() && NetworkFormatters.isValidIpv4(wifi!!.gatewayIp)) {
+            draftProfile = draftProfile.copy(host = wifi.gatewayIp)
+        }
+    }
+    LaunchedEffect(state.routerConfig) { draftConfig = state.routerConfig }
+
+    val filteredDevices = remember(state.devices, searchQuery, deviceFilter) {
+        state.devices.filter { d ->
+            val q = searchQuery.trim().lowercase()
+            val matchesSearch = q.isEmpty() ||
+                d.displayName.lowercase().contains(q) ||
+                d.ip.lowercase().contains(q) ||
+                d.mac.lowercase().contains(q) ||
+                d.vendor.lowercase().contains(q)
+            val matchesFilter = when (deviceFilter) {
+                RouterDeviceFilter.ALL -> true
+                RouterDeviceFilter.ONLINE -> d.isOnline && !d.isBlocked
+                RouterDeviceFilter.BLOCKED -> d.isBlocked
+                RouterDeviceFilter.GUEST -> d.isGuest
+                RouterDeviceFilter.UNKNOWN -> !d.isTrusted && !d.isCurrentDevice
+            }
+            matchesSearch && matchesFilter
+        }.sortedWith(compareByDescending<NetworkDevice> { it.isCurrentDevice }.thenByDescending { it.isOnline }.thenBy { it.displayName.lowercase() })
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header + compact status badge
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ScreenTitleHeader(
+                    title = "Router",
+                    subtitle = if (wifi != null) "${wifi.ssid} · ${loginHint.brandName}" else "Connect to Wi-Fi to manage your router",
+                    modifier = Modifier.weight(1f)
+                )
+                val badgeColor = when {
+                    state.routerConnected -> waveColors.good
+                    wifi != null -> MaterialTheme.colorScheme.primary
+                    else -> waveColors.warn
+                }
+                val badgeText = when {
+                    state.routerConnected -> "LOGGED IN"
+                    wifi != null -> "PORTAL"
+                    else -> "OFFLINE"
+                }
+                Surface(
+                    shape = if (style.useMono) RoundedCornerShape(3.dp) else CircleShape,
+                    color = badgeColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.48f))
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+
+        // Clean 4-Section Segmented Bar
+        item {
+            val barShape = when (style.uiStyle) {
+                UiStyle.EXPRESSIVE -> CircleShape
+                UiStyle.TACTICAL -> RoundedCornerShape(8.dp)
+                UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+            }
+            Surface(
+                shape = barShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    RouterHubSection.entries.forEach { sec ->
+                        val active = state.activeRouterSection == sec
+                        val label = if (sec == RouterHubSection.DEVICES && state.devices.isNotEmpty()) {
+                            "Devices (${state.devices.size})"
+                        } else sec.label
+                        val pillShape = when (style.uiStyle) {
+                            UiStyle.EXPRESSIVE -> CircleShape
+                            UiStyle.TACTICAL -> RoundedCornerShape(6.dp)
+                            UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(pillShape)
+                                .clickable { haptics.navSelect(); onSelectSection(sec) },
+                            shape = pillShape,
+                            color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (style.showHudDecor) label.uppercase() else label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        when (state.activeRouterSection) {
+            RouterHubSection.LOGIN -> {
+                if (wifi == null) {
+                    item {
+                        ExpressiveCard(cornerRadius = 24.dp) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Router, null, tint = waveColors.warn, modifier = Modifier.size(38.dp))
+                                Text("Not Connected to Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Connect to your home or office Wi-Fi first so WavePulse can detect your router's login URL and controls.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = {
+                                        haptics.tap()
+                                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_WIFI)
+                                        else Intent(Settings.ACTION_WIFI_SETTINGS)
+                                        runCatching { context.startActivity(intent) }
+                                    },
+                                    shape = CircleShape
+                                ) { Text("Connect to Wi-Fi") }
+                            }
+                        }
+                    }
+                } else {
+                    // Main Router Login Card (URL + In-App Admin Portal)
+                    item {
+                        ExpressiveCard(cornerRadius = 26.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(if (style.useMono) RoundedCornerShape(4.dp) else CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Router, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(loginHint.brandName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (state.routerConnected) "Direct API connected" else loginHint.suggestedApiModeLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                // Admin URL Row
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Language, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Router Login URL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(loginHint.adminUrl, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        }
+                                        IconButton(onClick = {
+                                            haptics.tap()
+                                            copyPlain(context, "Router URL", loginHint.adminUrl)
+                                            onShowMessage("Copied ${loginHint.adminUrl}")
+                                        }) { Icon(Icons.Rounded.ContentCopy, "Copy URL", modifier = Modifier.size(18.dp)) }
+                                    }
+                                }
+
+                                // User ID & Password Hint Row
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.Key, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Common User ID", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(loginHint.commonUsername, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                            }
+                                            val cleanUser = loginHint.commonUsername.substringBefore(" ").trim()
+                                            if (cleanUser.isNotBlank() && !cleanUser.startsWith("(")) {
+                                                IconButton(onClick = {
+                                                    haptics.tap()
+                                                    copyPlain(context, "User ID", cleanUser)
+                                                    onShowMessage("Copied user ID: $cleanUser")
+                                                }) { Icon(Icons.Rounded.ContentCopy, "Copy User ID", modifier = Modifier.size(18.dp)) }
+                                            }
+                                        }
+                                        Row(verticalAlignment = Alignment.Top) {
+                                            Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                "Password: ${loginHint.commonPasswordHint}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Primary Login CTA: Opens router admin page RIGHT INSIDE WavePulse
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { haptics.pulseWave(); showPortal = true },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Log In to Router", fontWeight = FontWeight.Bold)
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(loginHint.adminUrl))) }
+                                        },
+                                        modifier = Modifier.height(48.dp),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open in browser", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+
+                                // Quick How-To Steps (collapsible)
+                                TextButton(
+                                    onClick = { haptics.tap(); showSteps = !showSteps },
+                                    modifier = Modifier.align(Alignment.Start)
+                                ) {
+                                    Icon(if (showSteps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (showSteps) "Hide Login Steps" else "How to Log In (Steps)")
+                                }
+                                AnimatedVisibility(visible = showSteps) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        loginHint.steps.forEachIndexed { idx, step ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                                    modifier = Modifier.size(22.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text("${idx + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                                    }
+                                                }
+                                                Text(step, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(loginHint.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Direct App API Login (OpenWrt / Custom REST — unlocks native controls inside Devices/Wi-Fi/Guest)
+                    item {
+                        ExpressiveCard(cornerRadius = 26.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable { haptics.tap(); showApiForm = !showApiForm },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            if (state.routerConnected) "Direct App Control Active" else "Direct API Login (Optional)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            if (state.routerConnected) "Block, limit, edit Wi-Fi & guest right inside this tab"
+                                            else "For OpenWrt routers or a local REST bridge",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        if (state.routerConnected) Icons.Rounded.CheckCircle
+                                        else if (showApiForm) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        null,
+                                        tint = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                if (state.routerConnected) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        FilledTonalButton(
+                                            onClick = { haptics.navSelect(); onSelectSection(RouterHubSection.DEVICES) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = CircleShape
+                                        ) { Text("Devices") }
+                                        FilledTonalButton(
+                                            onClick = { haptics.navSelect(); onSelectSection(RouterHubSection.WIFI) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = CircleShape
+                                        ) { Text("Wi-Fi") }
+                                        OutlinedButton(
+                                            onClick = { haptics.tap(); onDisconnectRouter() },
+                                            shape = CircleShape
+                                        ) { Icon(Icons.Rounded.Logout, "Log out", modifier = Modifier.size(16.dp)) }
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = showApiForm && !state.routerConnected) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf(RouterAdapterMode.OPENWRT, RouterAdapterMode.CUSTOM_REST).forEach { mode ->
+                                                FilterChip(
+                                                    selected = draftProfile.mode == mode,
+                                                    onClick = { haptics.navSelect(); draftProfile = draftProfile.copy(mode = mode) },
+                                                    label = { Text(mode.label) },
+                                                    shape = CircleShape
+                                                )
+                                            }
+                                        }
+                                        if (draftProfile.mode == RouterAdapterMode.OPENWRT) {
+                                            OutlinedTextField(
+                                                value = draftProfile.host,
+                                                onValueChange = { draftProfile = draftProfile.copy(host = it) },
+                                                label = { Text("Router IP") },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            OutlinedTextField(
+                                                value = draftProfile.username,
+                                                onValueChange = { draftProfile = draftProfile.copy(username = it) },
+                                                label = { Text("User ID") },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            OutlinedTextField(
+                                                value = draftProfile.apiToken,
+                                                onValueChange = { draftProfile = draftProfile.copy(apiToken = it) },
+                                                label = { Text("Router Password") },
+                                                singleLine = true,
+                                                visualTransformation = if (showApiPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                                trailingIcon = {
+                                                    IconButton(onClick = { showApiPassword = !showApiPassword }) {
+                                                        Icon(if (showApiPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        } else {
+                                            OutlinedTextField(
+                                                value = draftProfile.customBaseUrl,
+                                                onValueChange = { draftProfile = draftProfile.copy(customBaseUrl = it) },
+                                                label = { Text("Local API URL") },
+                                                placeholder = { Text("http://${wifi.gatewayIp}:8080/api") },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            OutlinedTextField(
+                                                value = draftProfile.apiToken,
+                                                onValueChange = { draftProfile = draftProfile.copy(apiToken = it) },
+                                                label = { Text("Token (Optional)") },
+                                                singleLine = true,
+                                                visualTransformation = PasswordVisualTransformation(),
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                        Button(
+                                            onClick = {
+                                                haptics.success()
+                                                val target = if (draftProfile.mode == RouterAdapterMode.NONE) {
+                                                    draftProfile.copy(mode = RouterAdapterMode.OPENWRT, host = draftProfile.host.ifBlank { wifi.gatewayIp })
+                                                } else draftProfile
+                                                onSaveRouterProfile(target)
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = CircleShape
+                                        ) {
+                                            Text("Sign In & Sync Controls")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact Phone Wi-Fi Switch + Collapsible Note
+                    item {
+                        ExpressiveCard(cornerRadius = 22.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("This Phone's Wi-Fi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("Switch network or disconnect", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_WIFI)
+                                        else Intent(Settings.ACTION_WIFI_SETTINGS)
+                                        runCatching { context.startActivity(intent) }
+                                    },
+                                    shape = CircleShape
+                                ) { Text("Manage") }
+                            }
+                            TextButton(
+                                onClick = { showWhyPortal = !showWhyPortal },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text(if (showWhyPortal) "Hide note" else "Why some routers open in the built-in portal", fontSize = 11.5.sp)
+                            }
+                            AnimatedVisibility(visible = showWhyPortal) {
+                                Text(
+                                    "Standard home routers (JioFiber, Airtel, TP-Link, Netgear, D-Link) don't provide a universal control API. The built-in portal lets you sign in and adjust every setting inside WavePulse without leaving the app.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            RouterHubSection.DEVICES -> {
+                item {
+                    ExpressiveCard(cornerRadius = 22.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${state.devices.size} total · ${state.devices.count { it.isOnline && !it.isBlocked }} online · ${state.devices.count { it.isBlocked }} blocked",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (!state.routerConnected) {
+                                    TextButton(onClick = { haptics.tap(); showPortal = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                        Text("Admin Portal", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Search name, IP, or brand…") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
+                                singleLine = true,
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                RouterDeviceFilter.entries.forEach { f ->
+                                    FilterChip(
+                                        selected = deviceFilter == f,
+                                        onClick = { haptics.tap(); deviceFilter = f },
+                                        label = { Text(f.label) },
+                                        shape = CircleShape
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = { haptics.pulseWave(); onScanLan() },
+                                    enabled = !state.isScanning,
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape
+                                ) {
+                                    Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (state.isScanning) "Scanning…" else "Scan Devices")
+                                }
+                                FilledTonalButton(
+                                    onClick = { haptics.tap(); showAddDeviceDialog = true },
+                                    shape = CircleShape
+                                ) {
+                                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(4.dp)); Text("Add")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (filteredDevices.isEmpty()) {
+                    item {
+                        ExpressiveCard(cornerRadius = 22.dp) {
+                            Text(
+                                "No devices match yet. Tap Scan Devices to discover everyone on this Wi-Fi.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(filteredDevices, key = { it.id }) { dev ->
+                        RouterDeviceRow(
+                            device = dev,
+                            onClick = { haptics.tap(); selectedDevice = dev }
+                        )
+                    }
+                }
+            }
+
+            RouterHubSection.WIFI -> {
+                item {
+                    val best24 = state.channelScores24.firstOrNull { it.isRecommended }
+                    val best5 = state.channelScores5.firstOrNull { it.isRecommended }
+                    ExpressiveCard(cornerRadius = 26.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (!state.routerConnected) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("Preview mode — open Portal or link API to apply live", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                        TextButton(onClick = { haptics.tap(); showPortal = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Text("Portal", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = draftConfig.ssid,
+                                onValueChange = { draftConfig = draftConfig.copy(ssid = it) },
+                                label = { Text("Wi-Fi Name (SSID)") },
+                                leadingIcon = { Icon(Icons.Rounded.Wifi, null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = draftConfig.password,
+                                onValueChange = { draftConfig = draftConfig.copy(password = it) },
+                                label = { Text("Wi-Fi Password") },
+                                singleLine = true,
+                                visualTransformation = if (showWifiPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showWifiPassword = !showWifiPassword }) {
+                                        Icon(if (showWifiPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("Security", style = MaterialTheme.typography.labelLarge)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                listOf("WPA3-SAE / WPA2", "WPA3-SAE", "WPA2-PSK", "Open").forEach { sec ->
+                                    FilterChip(
+                                        selected = draftConfig.security == sec,
+                                        onClick = { draftConfig = draftConfig.copy(security = sec) },
+                                        label = { Text(sec) },
+                                        shape = CircleShape
+                                    )
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Signal Power", style = MaterialTheme.typography.labelLarge)
+                                Text("${draftConfig.txPowerPercent}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = draftConfig.txPowerPercent.toFloat(),
+                                onValueChange = {
+                                    val p = it.roundToInt(); draftConfig = draftConfig.copy(txPowerPercent = p)
+                                    if (p / 10 != txDetent) { txDetent = p / 10; haptics.sliderDetent() }
+                                },
+                                valueRange = 25f..100f
+                            )
+                            SimpleSwitchRow("Hide Network Name", draftConfig.hiddenSsid) { draftConfig = draftConfig.copy(hiddenSsid = it) }
+                            SimpleSwitchRow("Combine 2.4 & 5 GHz", draftConfig.bandSteering) { draftConfig = draftConfig.copy(bandSteering = it) }
+
+                            if (best24 != null || best5 != null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        draftConfig = draftConfig.copy(
+                                            channel24 = best24?.channel ?: draftConfig.channel24,
+                                            channel5 = best5?.channel ?: draftConfig.channel5
+                                        )
+                                        onShowMessage("Picked best channels (2.4 GHz: ${draftConfig.channel24}, 5 GHz: ${draftConfig.channel5})")
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Pick Least-Crowded Channels Automatically")
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = { haptics.tap(); showDryRunDialog = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape
+                                ) { Text("Preview & Apply") }
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        onShareQr(draftConfig.ssid, draftConfig.password, draftConfig.security, draftConfig.hiddenSsid)
+                                    },
+                                    shape = CircleShape
+                                ) {
+                                    Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.success()
+                                    onSuggestWifiProfile(draftConfig.ssid, draftConfig.password, draftConfig.security, draftConfig.hiddenSsid)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = CircleShape
+                            ) { Text("Save Wi-Fi Profile to This Phone") }
+
+                            // Hide unnecessary technical clutter behind collapsible toggle
+                            TextButton(
+                                onClick = { haptics.tap(); showAdvancedWifi = !showAdvancedWifi },
+                                modifier = Modifier.align(Alignment.Start)
+                            ) {
+                                Icon(if (showAdvancedWifi) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (showAdvancedWifi) "Hide Advanced Settings" else "Advanced Settings & History")
+                            }
+                            AnimatedVisibility(visible = showAdvancedWifi) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("2.4 GHz Channel", style = MaterialTheme.typography.labelLarge)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(1, 6, 11).forEach { ch ->
+                                            FilterChip(selected = draftConfig.channel24 == ch, onClick = { draftConfig = draftConfig.copy(channel24 = ch) }, label = { Text("Ch $ch") }, shape = CircleShape)
+                                        }
+                                    }
+                                    Text("5 GHz Channel & Width", style = MaterialTheme.typography.labelLarge)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                        listOf(36, 40, 44, 48, 149, 157).forEach { ch ->
+                                            FilterChip(selected = draftConfig.channel5 == ch, onClick = { draftConfig = draftConfig.copy(channel5 = ch) }, label = { Text("Ch $ch") }, shape = CircleShape)
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(20, 40, 80, 160).forEach { w ->
+                                            FilterChip(selected = draftConfig.channelWidth5Mhz == w, onClick = { draftConfig = draftConfig.copy(channelWidth5Mhz = w) }, label = { Text("$w MHz") }, shape = CircleShape)
+                                        }
+                                    }
+                                    if (state.configAudit.isNotEmpty()) {
+                                        Text("Recent Changes", style = MaterialTheme.typography.labelLarge)
+                                        state.configAudit.take(3).forEach { entry ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(entry.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                                    Text(dateFmt.format(Date(entry.timestampMs)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                TextButton(onClick = { haptics.tap(); onRollbackConfig(entry) }) { Text("Undo") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            RouterHubSection.GUEST -> {
+                item {
+                    ExpressiveCard(cornerRadius = 26.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Guest Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (draftConfig.guestEnabled) "Guests can connect" else "Guest Wi-Fi is blocked / off",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (draftConfig.guestEnabled) waveColors.good else waveColors.bad
+                                    )
+                                }
+                                Switch(
+                                    checked = draftConfig.guestEnabled,
+                                    onCheckedChange = { enabled ->
+                                        haptics.tap()
+                                        draftConfig = draftConfig.copy(guestEnabled = enabled)
+                                        onSetGuestWifiEnabled(enabled)
+                                    }
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = draftConfig.guestSsid,
+                                onValueChange = { draftConfig = draftConfig.copy(guestSsid = it) },
+                                label = { Text("Guest Wi-Fi Name") },
+                                placeholder = { Text("${draftConfig.ssid.ifBlank { "WiFi" }}-Guest") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = draftConfig.guestPassword,
+                                onValueChange = { draftConfig = draftConfig.copy(guestPassword = it) },
+                                label = { Text("Guest Password") },
+                                singleLine = true,
+                                visualTransformation = if (showGuestPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showGuestPassword = !showGuestPassword }) {
+                                        Icon(if (showGuestPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            SimpleSwitchRow("Block Guests from Main Devices", draftConfig.guestIsolated) {
+                                draftConfig = draftConfig.copy(guestIsolated = it)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Guest Speed Limit", style = MaterialTheme.typography.labelLarge)
+                                Text("${draftConfig.guestLimitMbps} Mbps", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = draftConfig.guestLimitMbps.toFloat(),
+                                onValueChange = { draftConfig = draftConfig.copy(guestLimitMbps = it.roundToInt()) },
+                                valueRange = 5f..200f
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = { haptics.tap(); showDryRunDialog = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape
+                                ) { Text("Save Guest Settings") }
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        onShareQr(
+                                            draftConfig.guestSsid.ifBlank { "${draftConfig.ssid}-Guest" },
+                                            draftConfig.guestPassword,
+                                            "WPA2",
+                                            false
+                                        )
+                                    },
+                                    shape = CircleShape
+                                ) { Icon(Icons.Rounded.QrCode2, "Guest QR", modifier = Modifier.size(18.dp)) }
+                            }
+                        }
+                    }
+                }
+
+                // Pause Schedules + Reboot Router
+                item {
+                    SectionHeader(
+                        title = "Pause Schedules",
+                        subtitle = "Auto-pause windows when router API is linked",
+                        trailing = {
+                            FilledTonalButton(onClick = { haptics.tap(); showScheduleDialog = true }, shape = CircleShape) {
+                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text("Add")
+                            }
+                        }
+                    )
+                    if (state.preferences.schedules.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.preferences.schedules.forEach { sched ->
+                                ExpressiveCard(cornerRadius = 20.dp) {
+                                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(sched.label, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                "${NetworkFormatters.formatScheduleTime(sched.startHour, sched.startMinute)} – ${NetworkFormatters.formatScheduleTime(sched.endHour, sched.endMinute)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(checked = sched.enabled, onCheckedChange = { onToggleSchedule(sched) })
+                                        IconButton(onClick = { onDeleteSchedule(sched.id) }) {
+                                            Icon(Icons.Rounded.DeleteOutline, "Delete", tint = waveColors.bad)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    ExpressiveCard(cornerRadius = 22.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Restart Router", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text("Briefly drops Wi-Fi for 1–2 minutes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(
+                                onClick = { haptics.blockOrAlert(); showRebootDialog = true },
+                                shape = CircleShape
+                            ) {
+                                Icon(Icons.Rounded.RestartAlt, null, tint = waveColors.bad, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Restart", color = waveColors.bad)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // In-App Hardened Router Admin Portal WebView
+    if (showPortal) {
+        RouterWebPortalDialog(
+            initialUrl = loginHint.adminUrl,
+            routerBrand = loginHint.brandName,
+            suggestedUsername = loginHint.commonUsername,
+            onDismiss = { showPortal = false },
+            onCopied = onShowMessage
+        )
+    }
+
+    // Device Control Bottom Sheet (Disconnect/Block, Pause, Speed Limit, WOL, Collapsible Details)
+    selectedDevice?.let { dev ->
+        val fresh = state.devices.firstOrNull { it.id == dev.id } ?: dev
+        RouterDeviceControlSheet(
+            device = fresh,
+            routerConnected = state.routerConnected,
+            onDismiss = { selectedDevice = null },
+            onToggleBlocked = { onToggleBlocked(fresh) },
+            onSetBandwidthLimit = { d, u -> onSetBandwidthLimit(fresh, d, u) },
+            onPauseDevice = { mins -> onPauseDevice(fresh, mins) },
+            onWake = { onWakeDevice(fresh) },
+            onPortScan = { selectedDevice = null; onPortScanDevice(fresh.ip) },
+            onRenameTrust = { name, trusted ->
+                onUpdateMeta(fresh, name, fresh.notes, trusted, fresh.category, fresh.staticIpNote, fresh.vlanNote, fresh.mac)
+            },
+            onRemove = { onRemoveDevice(fresh); selectedDevice = null },
+            onOpenPortal = { selectedDevice = null; showPortal = true }
+        )
+    }
+
+    if (showAddDeviceDialog) {
+        RouterAddDeviceDialog(
+            onDismiss = { showAddDeviceDialog = false },
+            onAdd = { name, mac, cat, guest ->
+                onAddDevice(name, mac, cat, guest)
+                showAddDeviceDialog = false
+            }
+        )
+    }
+
+    if (showDryRunDialog) {
+        val diff = ConfigDiffEngine.diff(state.routerConfig, draftConfig)
+        val uciTemplate = ConfigDiffEngine.formatOpenWrtTemplate(draftConfig)
+        AlertDialog(
+            onDismissRequest = { showDryRunDialog = false },
+            title = { Text("Confirm Router Changes") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (diff.isEmpty()) {
+                        Text("No settings changed yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        diff.forEach { d ->
+                            Text("• ${d.field}: ${d.before} → ${d.after}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (!state.routerConnected) {
+                        Text(
+                            "Not logged into an OpenWrt/REST API. You can save as a draft, copy the OpenWrt command, or apply inside the Admin Portal.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = {
+                            copyPlain(context, "OpenWrt UCI", uciTemplate)
+                            onShowMessage("Copied OpenWrt command template")
+                        }) { Text("Copy OpenWrt Command") }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showDryRunDialog = false
+                    onApplyWifiConfig(draftConfig)
+                }) { Text(if (state.routerConnected) "Apply Now" else "Save Draft") }
+            },
+            dismissButton = { TextButton(onClick = { showDryRunDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRebootDialog) {
+        AlertDialog(
+            onDismissRequest = { showRebootDialog = false },
+            title = { Text("Restart Router?") },
+            text = { Text("Wi-Fi will disconnect briefly while your router reboots.") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = waveColors.bad),
+                    onClick = { showRebootDialog = false; onRebootRouter() }
+                ) { Text("Restart") }
+            },
+            dismissButton = { TextButton(onClick = { showRebootDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showScheduleDialog) {
+        RouterScheduleDialog(
+            onDismiss = { showScheduleDialog = false },
+            onSave = { sched -> onAddSchedule(sched); showScheduleDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun RouterDeviceRow(device: NetworkDevice, onClick: () -> Unit) {
+    val waveColors = LocalWaveColors.current
+    val statusColor = when {
+        device.isBlocked -> waveColors.bad
+        device.isPaused -> waveColors.warn
+        device.isOnline -> waveColors.good
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val statusLabel = when {
+        device.isCurrentDevice -> "This phone"
+        device.isBlocked -> "Blocked"
+        device.isPaused -> "Paused"
+        device.hasSpeedLimit -> "Limited"
+        device.isOnline -> "Online"
+        else -> "Offline"
+    }
+    ExpressiveCard(cornerRadius = 20.dp, onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = when {
+                        device.isBlocked -> Icons.Rounded.PersonOff
+                        device.isPaused -> Icons.Rounded.PauseCircle
+                        device.hasSpeedLimit -> Icons.Rounded.Speed
+                        else -> Icons.Rounded.Devices
+                    },
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    device.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${device.ip.ifBlank { device.mac }} · $statusLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = statusColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (device.downloadLimitMbps != null) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(
+                        "${device.downloadLimitMbps}M",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RouterDeviceControlSheet(
+    device: NetworkDevice,
+    routerConnected: Boolean,
+    onDismiss: () -> Unit,
+    onToggleBlocked: () -> Unit,
+    onSetBandwidthLimit: (Int?, Int?) -> Unit,
+    onPauseDevice: (Int?) -> Unit,
+    onWake: () -> Unit,
+    onPortScan: () -> Unit,
+    onRenameTrust: (String, Boolean) -> Unit,
+    onRemove: () -> Unit,
+    onOpenPortal: () -> Unit
+) {
+    val haptics = LocalWaveHaptics.current
+    val waveColors = LocalWaveColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var downSlider by remember(device.id) { mutableFloatStateOf((device.downloadLimitMbps ?: 0).toFloat()) }
+    var upSlider by remember(device.id) { mutableFloatStateOf((device.uploadLimitMbps ?: 0).toFloat()) }
+    var nickname by remember(device.id) { mutableStateOf(device.customNickname ?: device.name) }
+    var trusted by remember(device.id) { mutableStateOf(device.isTrusted) }
+    var showDetails by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(device.displayName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                device.ip.ifBlank { device.mac.ifBlank { "Saved device" } },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!routerConnected) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Block/speed limits need API login or Admin Portal.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onOpenPortal) { Text("Portal") }
+                    }
+                }
+            }
+
+            // Disconnect / Block & Pause
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { haptics.blockOrAlert(); onToggleBlocked() },
+                    colors = ButtonDefaults.buttonColors(containerColor = if (device.isBlocked) waveColors.good else waveColors.bad),
+                    modifier = Modifier.weight(1f),
+                    shape = CircleShape
+                ) {
+                    Icon(if (device.isBlocked) Icons.Rounded.VerifiedUser else Icons.Rounded.Block, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (device.isBlocked) "Reconnect" else "Disconnect")
+                }
+                FilledTonalButton(
+                    onClick = { haptics.tap(); onPauseDevice(if (device.isPaused) null else 60) },
+                    modifier = Modifier.weight(1f),
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Rounded.PauseCircle, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (device.isPaused) "Resume" else "Pause 1h")
+                }
+            }
+
+            // Speed Limits
+            ExpressiveCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, cornerRadius = 18.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Speed Limit (0 = Unlimited)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Download Cap", style = MaterialTheme.typography.bodySmall)
+                        Text(if (downSlider < 1f) "Unlimited" else "${downSlider.roundToInt()} Mbps", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(value = downSlider, onValueChange = { downSlider = it }, valueRange = 0f..200f)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Upload Cap", style = MaterialTheme.typography.bodySmall)
+                        Text(if (upSlider < 1f) "Unlimited" else "${upSlider.roundToInt()} Mbps", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(value = upSlider, onValueChange = { upSlider = it }, valueRange = 0f..100f)
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.success()
+                            onSetBandwidthLimit(
+                                downSlider.roundToInt().takeIf { it > 0 },
+                                upSlider.roundToInt().takeIf { it > 0 }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape
+                    ) { Text("Apply Speed Limit") }
+                }
+            }
+
+            // Quick Actions
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (device.mac.isNotBlank()) {
+                    OutlinedButton(onClick = { haptics.tap(); onWake() }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                        Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp)); Text("Wake")
+                    }
+                }
+                if (NetworkFormatters.isValidIpv4(device.ip)) {
+                    OutlinedButton(onClick = { haptics.tap(); onPortScan() }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                        Text("Check Ports")
+                    }
+                }
+            }
+
+            // Collapsible Details (hides unnecessary technical info by default!)
+            TextButton(onClick = { showDetails = !showDetails }, contentPadding = PaddingValues(0.dp)) {
+                Icon(if (showDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (showDetails) "Hide Details" else "More Details & Rename")
+            }
+            AnimatedVisibility(visible = showDetails) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = nickname,
+                        onValueChange = { nickname = it },
+                        label = { Text("Custom Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    SimpleSwitchRow("Mark as Trusted Device", trusted) { trusted = it }
+                    Button(
+                        onClick = { haptics.success(); onRenameTrust(nickname, trusted) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape
+                    ) { Text("Save Label") }
+                    if (device.mac.isNotBlank()) Text("MAC: ${device.mac}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                    if (device.vendor.isNotBlank()) Text("Brand: ${device.vendor}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (device.osFingerprint.isNotBlank()) Text("System: ${device.osFingerprint}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (device.openPorts.isNotEmpty()) Text("Open Ports: ${device.openPorts.joinToString(", ")}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                    TextButton(onClick = { haptics.blockOrAlert(); onRemove() }) {
+                        Text("Remove from List", color = waveColors.bad)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouterAddDeviceDialog(
+    onDismiss: () -> Unit,
+    onAdd: (String, String, DeviceCategory, Boolean) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var mac by remember { mutableStateOf("") }
+    var isGuest by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Device") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Device Name") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                OutlinedTextField(value = mac, onValueChange = { mac = it }, label = { Text("MAC Address") }, placeholder = { Text("AA:BB:CC:DD:EE:FF") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                SimpleSwitchRow("Guest Device", isGuest) { isGuest = it }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onAdd(name, mac, if (isGuest) DeviceCategory.GUEST else DeviceCategory.UNKNOWN, isGuest) },
+                enabled = name.isNotBlank() && NetworkFormatters.isValidMac(mac)
+            ) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun RouterScheduleDialog(onDismiss: () -> Unit, onSave: (ParentalSchedule) -> Unit) {
+    var label by remember { mutableStateOf("Bedtime Pause") }
+    var startHour by remember { mutableFloatStateOf(22f) }
+    var endHour by remember { mutableFloatStateOf(7f) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Pause Schedule") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                Text("Start: ${NetworkFormatters.formatScheduleTime(startHour.roundToInt(), 0)}")
+                Slider(value = startHour, onValueChange = { startHour = it }, valueRange = 0f..23f)
+                Text("End: ${NetworkFormatters.formatScheduleTime(endHour.roundToInt(), 0)}")
+                Slider(value = endHour, onValueChange = { endHour = it }, valueRange = 0f..23f)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                onSave(
+                    ParentalSchedule(
+                        id = "sched-${UUID.randomUUID().toString().take(8)}",
+                        label = label.ifBlank { "Pause Window" },
+                        deviceMacs = emptyList(),
+                        startHour = startHour.roundToInt(),
+                        startMinute = 0,
+                        endHour = endHour.roundToInt(),
+                        endMinute = 0,
+                        enabled = true
+                    )
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun SimpleSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+private fun copyPlain(context: Context, label: String, value: String) {
+    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cb.setPrimaryClip(ClipData.newPlainText(label, value))
+}
