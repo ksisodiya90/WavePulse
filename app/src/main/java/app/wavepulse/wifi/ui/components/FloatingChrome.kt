@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +79,7 @@ fun FloatingTopBar(
     badge: DataSourceBadge,
     isScanning: Boolean,
     scrolled: Boolean,
+    visible: Boolean = true,
     onBadgeClick: () -> Unit,
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -86,6 +88,11 @@ fun FloatingTopBar(
     val haptics = LocalWaveHaptics.current
     val motion = MaterialTheme.motionScheme
 
+    val hideProgress by animateFloatAsState(
+        targetValue = if (visible) 0f else 1f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "topBarHide"
+    )
     val elevation by animateDpAsState(
         targetValue = if (scrolled) 10.dp else 4.dp,
         animationSpec = motion.defaultSpatialSpec(),
@@ -111,6 +118,10 @@ fun FloatingTopBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                translationY = -hideProgress * (size.height + 32f)
+                alpha = (1f - hideProgress * 1.1f).coerceIn(0f, 1f)
+            }
             .statusBarsPadding()
             .padding(horizontal = horizontalPad, vertical = 10.dp)
     ) {
@@ -232,17 +243,24 @@ fun FloatingTopBar(
 /**
  * Context-aware pinned Scan Floating Action Button positioned in the thumb zone above the bottom bar.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PinnedScanFab(
     label: String,
     isScanning: Boolean,
+    visible: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalWaveHaptics.current
+    val hideProgress by animateFloatAsState(
+        targetValue = if (visible) 0f else 1f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "fabHide"
+    )
     ExtendedFloatingActionButton(
         onClick = {
-            if (!isScanning) {
+            if (!isScanning && visible) {
                 haptics.pulseWave()
                 onClick()
             }
@@ -252,6 +270,12 @@ fun PinnedScanFab(
         contentColor = MaterialTheme.colorScheme.onPrimary,
         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
         modifier = modifier
+            .graphicsLayer {
+                translationY = hideProgress * (size.height + 260f)
+                scaleX = 1f - hideProgress * 0.12f
+                scaleY = 1f - hideProgress * 0.12f
+                alpha = (1f - hideProgress * 1.15f).coerceIn(0f, 1f)
+            }
             .navigationBarsPadding()
             .padding(end = 18.dp, bottom = 92.dp),
         icon = {
@@ -302,16 +326,26 @@ private val NavDestinations = listOf(
 fun FloatingNavBar(
     activeTab: AppTab,
     deviceCount: Int,
+    visible: Boolean = true,
     onTabSelected: (AppTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val waveColors = LocalWaveColors.current
     val haptics = LocalWaveHaptics.current
     val motion = MaterialTheme.motionScheme
+    val hideProgress by animateFloatAsState(
+        targetValue = if (visible) 0f else 1f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "navBarHide"
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                translationY = hideProgress * (size.height + 40f)
+                alpha = (1f - hideProgress * 1.1f).coerceIn(0f, 1f)
+            }
             .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center

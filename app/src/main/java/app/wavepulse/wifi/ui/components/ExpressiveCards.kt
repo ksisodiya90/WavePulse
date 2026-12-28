@@ -52,8 +52,8 @@ import app.wavepulse.wifi.ui.theme.LocalWaveColors
 fun ExpressiveCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-    cornerRadius: Dp = 26.dp,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+    cornerRadius: Dp = 24.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -81,7 +81,7 @@ fun ExpressiveCard(
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
-        tonalElevation = 2.dp
+        tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier.padding(18.dp),

@@ -1,7 +1,7 @@
 # WavePulse — Local-First Material 3 Expressive Wi-Fi Manager
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20v2.1.0%20(1.73%20MB)-006879?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.1.0.apk)
-[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=4F54A6)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.1.0)
+[![Download APK](https://img.shields.io/badge/Download-APK%20v2.2.0%20(1.75%20MB)-006879?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.2.0.apk)
+[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=4F54A6)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.2.0)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-006C51?style=for-the-badge&logo=android&logoColor=white)](#download--install)
 
 A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and router management workbench built with **Kotlin**, **Jetpack Compose**, and **Material 3 Expressive** (`androidx.compose.material3:material3:1.5.0-alpha18`).
@@ -14,22 +14,34 @@ A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and
 
 | Build | File | Size | Signatures | SHA-256 |
 | --- | --- | --- | --- | --- |
-| **Latest Release APK (v2.1.0)** | [`WavePulse-v2.1.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.1.0.apk) | **1.73 MB** (`1,814,668` B) | v1 + v2 + v3 | `5a5a1202b82a976e46c1fe8b4340816face865b3cd308b64e1055f608507d2d7` |
+| **Latest Release APK (v2.2.0)** | [`WavePulse-v2.2.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.2.0.apk) | **1.75 MB** (`1,831,043` B) | v1 + v2 + v3 | `e862b8963d33e3d0438a08c9ebbad8378a0da50be5dd1a6db4236af47125f18b` |
 
-- **Direct APK Download**: [Download `WavePulse-v2.1.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.1.0.apk)
-- **GitHub File View**: [`releases/WavePulse-v2.1.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.1.0.apk)
-- **Release Notes**: [WavePulse v2.1.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.1.0)
+- **Direct APK Download**: [Download `WavePulse-v2.2.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.2.0.apk)
+- **GitHub File View**: [`releases/WavePulse-v2.2.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.2.0.apk)
+- **Release Notes**: [WavePulse v2.2.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.2.0)
 - **Source Code ZIP**: [Download main branch ZIP](https://github.com/ksisodiya90/WavePulse/archive/refs/heads/main.zip)
 
 ### Important Android Setup (for live SSID, BSSID & AP Scans)
-1. Install `WavePulse-v2.1.0.apk` (`versionCode 5` — upgrades cleanly over `v1.0.1`, `v1.1.0`, and `v2.0.0`; uninstall `v1.0.0-debug` if previously installed).
+1. Install `WavePulse-v2.2.0.apk` (`versionCode 6` — upgrades cleanly over `v1.0.1`–`v2.1.0`; uninstall `v1.0.0-debug` if previously installed).
 2. Grant **Precise Location** permission when prompted (`ACCESS_FINE_LOCATION` + `NEARBY_WIFI_DEVICES`).
 3. Keep your phone's **Location Services toggle** turned **ON** — Android 10–16 hides SSID, BSSID, and nearby AP scan results when Location is disabled.
 4. Optional: in **Developer Options**, enable **Wi-Fi scan throttling** override for continuous local testing (shortcut included in **Channels** and **Settings**).
 
 ---
 
-## What's New in `v2.1.0` (Simplified, Easier-to-Read UI)
+## What's New in `v2.2.0` (Scroll-Hiding Bars, Cleaner UI & Go-To Features)
+
+- **Scroll-to-Hide Floating Bars**: Smooth spring-animated `NestedScrollConnection` slides and fades the floating top bar up and the floating navigation bar + pinned Scan button down as you scroll down, then immediately brings them back when you scroll up, return to the top, or switch tabs (`graphicsLayer`, zero layout jump).
+- **Cleaner Visual Hierarchy**: Softened card borders and elevation (`ExpressiveCard`), replaced 4 loud pastel Quick Action slabs on **Home** with calm bordered tiles and tinted icon badges, and surfaced live **Private DNS**, **VPN**, and **MLO** chips inside the hero card.
+- **Walk-Around Signal Finder (`SignalFinderSheet`)**: Live full-focus dBm meter, zone guidance, session Lowest/Average/Best tracking, sparkline, and optional **Pulse Vibration** (faster ticks as signal strengthens). Launch from **Home** or **Channels**.
+- **Bufferbloat (Loaded Latency) Grade**: Measures real latency under load concurrently during the Internet Speed Test and assigns a color-coded **A+ – D** bufferbloat grade.
+- **DNS Resolver Speed Comparison**: Pure RFC-1035 UDP port-53 race comparing **Current DNS**, **Cloudflare (`1.1.1.1`)**, **Google (`8.8.8.8`)**, and **Quad9 (`9.9.9.9`)** with ranked latency bars and a **Fastest** badge.
+- **Private DNS, VPN, MTU, Proxy & Wi-Fi 7 MLO**: Reads real `LinkProperties.isPrivateDnsActive`, `privateDnsServerName`, `mtu`, `httpProxy`, `TRANSPORT_VPN`, and Android 14+ `WifiInfo.affiliatedMloLinks`.
+- **1-Tap Share Wi-Fi Report (`DiagnosticReportBuilder`)**: Shares a clean plain-text diagnostics summary via Android's share sheet with **zero passwords or tokens** (available on **Home** and **Settings**).
+
+---
+
+## Included from `v2.1.0` (Simplified, Easier-to-Read UI)
 
 - **Clearer Tab Names & Icons**: Renamed to **`Home` · `Devices` · `Channels` · `Tools` · `Settings`** with familiar Material icons, outlined active pill highlight, stronger contrast, and a numeric device-count badge on **Devices**.
 - **Better Scan Placement**: Added a pinned thumb-zone **Scan Devices** / **Scan Networks** floating button above the navigation bar on **Devices** and **Channels**, a prominent **Scan Wi-Fi** button inside the **Home** hero card, and a cleaner top bar with a larger tonal refresh button (removed the cramped scrolling toolbar on **Devices** and the tiny theme toggle from the top bar).

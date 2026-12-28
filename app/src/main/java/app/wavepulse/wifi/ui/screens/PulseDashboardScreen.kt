@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +34,12 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SignalWifi4Bar
 import androidx.compose.material.icons.rounded.SignalWifiOff
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -53,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -82,6 +87,8 @@ fun PulseDashboardScreen(
     onRequestPermissions: () -> Unit,
     onRunSpeedTestAndOpen: () -> Unit,
     onOpenQr: () -> Unit,
+    onOpenSignalFinder: () -> Unit,
+    onShareReport: () -> Unit,
     onNavigateTab: (AppTab) -> Unit,
     onScanLan: () -> Unit,
     onRefreshWifi: () -> Unit
@@ -214,6 +221,19 @@ fun PulseDashboardScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        if (wifi.isPrivateDnsActive || wifi.isVpnActive || wifi.mloLinks.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (wifi.isPrivateDnsActive) {
+                                    TinyBadge("Private DNS", waveColors.goodContainer, waveColors.onGoodContainer)
+                                }
+                                if (wifi.isVpnActive) {
+                                    TinyBadge("VPN", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                                }
+                                if (wifi.mloLinks.isNotEmpty()) {
+                                    TinyBadge("MLO ×${wifi.mloLinks.size}", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -258,7 +278,7 @@ fun PulseDashboardScreen(
             }
         }
 
-        // Spacious 2x2 Quick Actions Grid (easy to read and tap)
+        // Clean, calm 2x2 Quick Actions Grid
         item {
             SectionHeader("Quick Actions")
         }
@@ -268,47 +288,36 @@ fun PulseDashboardScreen(
                     QuickActionTile(
                         icon = Icons.Rounded.Devices,
                         label = "Scan Devices",
-                        subtitle = "Find who is connected",
-                        container = MaterialTheme.colorScheme.tertiaryContainer,
-                        content = MaterialTheme.colorScheme.onTertiaryContainer,
+                        subtitle = "See who is connected",
+                        tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.weight(1f),
                         onClick = { haptics.pulseWave(); onScanLan(); onNavigateTab(AppTab.DEVICES) }
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Speed,
-                        label = "Speed Test",
-                        subtitle = "Check network speed",
-                        container = MaterialTheme.colorScheme.primaryContainer,
-                        content = MaterialTheme.colorScheme.onPrimaryContainer,
+                        icon = Icons.Rounded.TrackChanges,
+                        label = "Signal Finder",
+                        subtitle = "Walk & check weak spots",
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
-                        onClick = { haptics.pulseWave(); onRunSpeedTestAndOpen() }
+                        onClick = { haptics.tap(); onOpenSignalFinder() }
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickActionTile(
-                        icon = Icons.Rounded.BarChart,
-                        label = "View Channels",
-                        subtitle = "Find less crowded Wi-Fi",
-                        container = MaterialTheme.colorScheme.secondaryContainer,
-                        content = MaterialTheme.colorScheme.onSecondaryContainer,
+                        icon = Icons.Rounded.Speed,
+                        label = "Speed Test",
+                        subtitle = "Speed & bufferbloat",
+                        tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.weight(1f),
-                        onClick = { haptics.tap(); onNavigateTab(AppTab.ANALYZE) }
+                        onClick = { haptics.pulseWave(); onRunSpeedTestAndOpen() }
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Router,
-                        label = "Open Router",
-                        subtitle = wifi.gatewayIp.ifBlank { "Router setup page" },
-                        container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        content = MaterialTheme.colorScheme.onSurface,
+                        icon = Icons.Rounded.BarChart,
+                        label = "View Channels",
+                        subtitle = "Pick least crowded Wi-Fi",
+                        tint = waveColors.good,
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptics.tap()
-                            if (NetworkFormatters.isValidIpv4(wifi.gatewayIp)) {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${wifi.gatewayIp}"))) }
-                            } else {
-                                onNavigateTab(AppTab.CONFIG)
-                            }
-                        }
+                        onClick = { haptics.tap(); onNavigateTab(AppTab.ANALYZE) }
                     )
                 }
             }
@@ -370,8 +379,8 @@ fun PulseDashboardScreen(
             item { SectionHeader("Tips to Improve Your Wi-Fi", "Based on your current signal and nearby networks") }
             item {
                 ExpressiveCard(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    cornerRadius = 26.dp
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    cornerRadius = 24.dp
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         health.recommendations.forEach { tip ->
@@ -389,7 +398,7 @@ fun PulseDashboardScreen(
         if (health != null) {
             item { SectionHeader("Health Score Details", "How your score is calculated") }
             item {
-                ExpressiveCard(cornerRadius = 26.dp) {
+                ExpressiveCard(cornerRadius = 24.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         health.factors.forEach { factor ->
                             val tint = when (factor.status) {
@@ -417,15 +426,16 @@ fun PulseDashboardScreen(
             }
         }
 
-        // Simplified Connection Details (with expandable technical section)
+        // Simplified Connection Details (with expandable technical & privacy details)
         item { SectionHeader("Connection Details", "From your phone and Wi-Fi router") }
         item {
-            ExpressiveCard(cornerRadius = 26.dp) {
+            ExpressiveCard(cornerRadius = 24.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DetailRow("Wi-Fi Name", wifi.ssid)
                     DetailRow("Frequency Band", wifi.band.label)
                     DetailRow("Channel & Width", "Channel ${wifi.channel} (${wifi.channelWidthMhz} MHz)")
                     DetailRow("Security Type", wifi.security)
+                    DetailRow("Private DNS", if (wifi.isPrivateDnsActive) wifi.privateDnsServer ?: "On (Automatic)" else "Off")
                     DetailRow("Phone IP Address", wifi.localIp)
                     DetailRow("Router IP Address", wifi.gatewayIp)
                     DetailRow("DNS Servers", wifi.dnsServers.ifEmpty { listOf("—") }.joinToString(", "))
@@ -445,6 +455,15 @@ fun PulseDashboardScreen(
                             DetailRow("Wi-Fi Standard", wifi.wifiStandard)
                             DetailRow("Max Link Speed", "Up ${wifi.maxTxSpeedMbps ?: wifi.txSpeedMbps} / Down ${wifi.maxRxSpeedMbps ?: wifi.rxSpeedMbps} Mbps")
                             DetailRow("Subnet Mask", "${wifi.subnetMask} (/${wifi.prefixLength})")
+                            DetailRow("VPN Active", if (wifi.isVpnActive) "Yes" else "No")
+                            wifi.mtu?.let { DetailRow("Link MTU", "$it bytes") }
+                            wifi.httpProxyHost?.let { DetailRow("HTTP Proxy", it) }
+                            if (wifi.mloLinks.isNotEmpty()) {
+                                DetailRow(
+                                    "Wi-Fi 7 MLO",
+                                    wifi.mloLinks.joinToString("\n") { "${it.bandLabel} · Ch ${it.channel} · ${it.rssiDbm} dBm (${it.stateLabel})" }
+                                )
+                            }
                             if (wifi.ipv6Addresses.isNotEmpty()) {
                                 DetailRow("IPv6 Address", wifi.ipv6Addresses.first())
                             }
@@ -462,7 +481,7 @@ fun PulseDashboardScreen(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (NetworkFormatters.isValidIpv4(wifi.gatewayIp)) {
                         Button(
                             onClick = {
@@ -474,19 +493,34 @@ fun PulseDashboardScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Router Page")
+                            Text("Router")
                         }
                     }
-                    OutlinedButton(
-                        onClick = { haptics.tap(); onNavigateTab(AppTab.CONFIG) },
+                    FilledTonalButton(
+                        onClick = { haptics.tap(); onShareReport() },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(18.dp)
                     ) {
-                        Text("Settings")
+                        Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Report")
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TinyBadge(text: String, bg: Color, fg: Color) {
+    Surface(shape = CircleShape, color = bg) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
     }
 }
 
@@ -510,8 +544,7 @@ private fun QuickActionTile(
     icon: ImageVector,
     label: String,
     subtitle: String,
-    container: Color,
-    content: Color,
+    tint: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -519,28 +552,40 @@ private fun QuickActionTile(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
-        color = container
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
+        tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(icon, null, tint = content, modifier = Modifier.size(24.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = content.copy(alpha = 0.82f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

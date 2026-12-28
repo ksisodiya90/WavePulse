@@ -111,6 +111,13 @@ data class DecodedIeInfo(
     val channelUtilizationPct: Int? = null // BSS Load (IE 11, 0..100%)
 )
 
+data class MloLinkInfo(
+    val bandLabel: String,
+    val channel: Int,
+    val rssiDbm: Int,
+    val stateLabel: String
+)
+
 data class ConnectedWifiInfo(
     val ssid: String,
     val bssid: String,
@@ -140,7 +147,13 @@ data class ConnectedWifiInfo(
     val isCaptivePortal: Boolean = false,
     val gatewayBanner: String? = null,
     val isLiveFromOs: Boolean = true,
-    val channelWidthMhz: Int = 20
+    val channelWidthMhz: Int = 20,
+    val isPrivateDnsActive: Boolean = false,
+    val privateDnsServer: String? = null,
+    val mtu: Int? = null,
+    val isVpnActive: Boolean = false,
+    val httpProxyHost: String? = null,
+    val mloLinks: List<MloLinkInfo> = emptyList()
 )
 
 data class NearbyNetwork(
@@ -348,7 +361,9 @@ data class SpeedTestResult(
     val pingMs: Float,
     val jitterMs: Float,
     val packetLossPercent: Float,
-    val serverLabel: String
+    val serverLabel: String,
+    val loadedPingMs: Float? = null,
+    val bufferbloatGrade: String? = null
 )
 
 data class SpeedTestLiveState(
@@ -360,6 +375,8 @@ data class SpeedTestLiveState(
     val uploadMbps: Float = 0f,
     val pingMs: Float = 0f,
     val jitterMs: Float = 0f,
+    val loadedPingMs: Float? = null,
+    val bufferbloatGrade: String? = null,
     val error: String? = null,
     val samples: List<Float> = emptyList()
 )
@@ -409,6 +426,14 @@ data class DnsRecordResult(
     val resolver: String,
     val addresses: List<String>,
     val latencyMs: Long,
+    val error: String? = null
+)
+
+data class DnsBenchmarkEntry(
+    val label: String,
+    val serverIp: String,
+    val latencyMs: Long?,
+    val resolvedIp: String? = null,
     val error: String? = null
 )
 
@@ -489,5 +514,7 @@ data class WavePulseUiState(
     val dnsQuery: String = "one.one.one.one",
     val dnsLoading: Boolean = false,
     val dnsResult: DnsRecordResult? = null,
+    val dnsBenchmarkRunning: Boolean = false,
+    val dnsBenchmarks: List<DnsBenchmarkEntry> = emptyList(),
     val toastMessage: String? = null
 )

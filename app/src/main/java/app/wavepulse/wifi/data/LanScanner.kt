@@ -6,8 +6,10 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import app.wavepulse.wifi.domain.DeviceFingerprinter
+import app.wavepulse.wifi.domain.DiagnosticReportBuilder
 import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.model.DeviceCategory
+import app.wavepulse.wifi.model.DnsBenchmarkEntry
 import app.wavepulse.wifi.model.DnsRecordResult
 import app.wavepulse.wifi.model.LocalThroughputState
 import app.wavepulse.wifi.model.NetworkDevice
@@ -23,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -522,6 +525,111 @@ class LanScanner {
     }
 
     /**
+     * Benchmarks real DNS resolver latency (UDP port 53, RFC 1035 A-record query)
+     * across System/Router DNS, Cloudflare (1.1.1.1), Google (8.8.8.8), and Quad9 (9.9.9.9).
+     */
+    suspend fun benchmarkDnsResolvers(
+        hostname: String,
+        systemDnsIp: String? = null
+    ): List<DnsBenchmarkEntry> = withContext(Dispatchers.IO) {
+        val clean = hostname.trim().ifBlank { "one.one.one.one" }
+            .removePrefix("https://").removePrefix("http://").substringBefore("/")
+        val targets = buildList {
+            if (!systemDnsIp.isNullOrBlank() && NetworkFormatters.isValidIpv4(systemDnsIp)) {
+                add("Current DNS" to systemDnsIp)
+            }
+            add("Cloudflare" to "1.1.1.1")
+            add("Google" to "8.8.8.8")
+            add("Quad9" to "9.9.9.9")
+        }.distinctBy { it.second }
+
+        coroutineScope {
+            targets.map { (label, serverIp) ->
+                async(Dispatchers.IO) {
+                    queryDnsUdp(label = label, serverIp = serverIp, hostname = clean)
+                }
+            }.awaitAll()
+        }.sortedWith(compareBy<DnsBenchmarkEntry> { it.latencyMs == null }.thenBy { it.latencyMs ?: Long.MAX_VALUE })
+    }
+
+    private fun queryDnsUdp(label: String, serverIp: String, hostname: String): DnsBenchmarkEntry {
+        val labels = hostname.split(".").filter { it.isNotEmpty() }
+        if (labels.isEmpty() || labels.any { it.length > 63 || it.any { c -> c.code > 127 } }) {
+            return DnsBenchmarkEntry(label, serverIp, null, error = "Invalid domain")
+        }
+        return runCatching {
+            val packetOut = ByteArrayOutputStream().apply {
+                // Header: txId=0x2A51, RD=1 (0x0100), QDCOUNT=1, AN/NS/AR=0
+                write(byteArrayOf(0x2A, 0x51, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
+                labels.forEach { part ->
+                    val b = part.toByteArray(Charsets.US_ASCII)
+                    write(b.size)
+                    write(b)
+                }
+                write(0x00) // Root terminator
+                write(byteArrayOf(0x00, 0x01, 0x00, 0x01)) // QTYPE=A, QCLASS=IN
+            }.toByteArray()
+
+            val respBuf = ByteArray(512)
+            val startNs = System.nanoTime()
+            val len = DatagramSocket().use { socket ->
+                socket.soTimeout = 1500
+                socket.send(DatagramPacket(packetOut, packetOut.size, InetAddress.getByName(serverIp), 53))
+                val respPacket = DatagramPacket(respBuf, respBuf.size)
+                socket.receive(respPacket)
+                respPacket.length
+            }
+            val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            val resolvedIp = parseFirstARecord(respBuf, len)
+            if (resolvedIp != null) {
+                DnsBenchmarkEntry(label, serverIp, ms, resolvedIp = resolvedIp)
+            } else {
+                DnsBenchmarkEntry(label, serverIp, ms, error = "No IPv4 answer")
+            }
+        }.getOrElse { ex ->
+            DnsBenchmarkEntry(label, serverIp, null, error = ex.message?.take(40) ?: "Timeout")
+        }
+    }
+
+    private fun parseFirstARecord(buf: ByteArray, len: Int): String? {
+        if (len < 12) return null
+        val qdCount = ((buf[4].toInt() and 0xFF) shl 8) or (buf[5].toInt() and 0xFF)
+        val anCount = ((buf[6].toInt() and 0xFF) shl 8) or (buf[7].toInt() and 0xFF)
+        if (anCount <= 0) return null
+        var idx = 12
+        // Skip question section
+        repeat(qdCount) {
+            while (idx < len) {
+                val l = buf[idx].toInt() and 0xFF
+                if (l == 0) { idx++; break }
+                if ((l and 0xC0) == 0xC0) { idx += 2; break }
+                idx += l + 1
+            }
+            idx += 4 // QTYPE + QCLASS
+        }
+        // Inspect answers for first IPv4 A record (type 1, class 1, rdlength 4)
+        repeat(anCount) {
+            if (idx >= len) return null
+            while (idx < len) {
+                val l = buf[idx].toInt() and 0xFF
+                if (l == 0) { idx++; break }
+                if ((l and 0xC0) == 0xC0) { idx += 2; break }
+                idx += l + 1
+            }
+            if (idx + 10 > len) return null
+            val type = ((buf[idx].toInt() and 0xFF) shl 8) or (buf[idx + 1].toInt() and 0xFF)
+            val rdLen = ((buf[idx + 8].toInt() and 0xFF) shl 8) or (buf[idx + 9].toInt() and 0xFF)
+            idx += 10
+            if (idx + rdLen > len) return null
+            if (type == 1 && rdLen == 4) {
+                return "${buf[idx].toInt() and 0xFF}.${buf[idx + 1].toInt() and 0xFF}.${buf[idx + 2].toInt() and 0xFF}.${buf[idx + 3].toInt() and 0xFF}"
+            }
+            idx += rdLen
+        }
+        return null
+    }
+
+    /**
      * Real HTTPS speed test against Cloudflare Edge (ping + 10 MB download + 3 MB upload).
      * Never emits simulated numbers — reports real network errors if offline/unreachable.
      */
@@ -560,51 +668,68 @@ class LanScanner {
         val finalJitter = if (rtts.size > 1) rtts.zipWithNext { a, b -> abs(a - b) }.average().toFloat() else 0f
         val lossPct = ((5 - rtts.size) / 5f) * 100f
 
-        // 2. Real HTTPS Download (10 MB)
+        // 2. Real HTTPS Download (10 MB) with concurrent loaded-latency probes (Bufferbloat)
+        val loadedRtts = java.util.Collections.synchronizedList(mutableListOf<Float>())
         var downConn: HttpURLConnection? = null
         val downBytesTotal = 10_000_000L
-        val downResult = runCatching {
-            val url = URL("https://speed.cloudflare.com/__down?bytes=$downBytesTotal")
-            downConn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 15000
-                instanceFollowRedirects = true
-            }
-            val startNs = System.nanoTime()
-            var received = 0L
-            var lastEmit = startNs
-            val buf = ByteArray(32 * 1024)
-            downConn!!.inputStream.use { input ->
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    received += n
-                    val nowNs = System.nanoTime()
-                    if (nowNs - lastEmit >= 120_000_000L) {
-                        val secs = ((nowNs - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
-                        val mbps = ((received * 8.0) / 1_000_000.0 / secs).toFloat()
-                        samples += mbps
-                        val frac = (received.toFloat() / downBytesTotal).coerceIn(0f, 1f)
-                        emit(
-                            SpeedTestLiveState(
-                                running = true,
-                                phase = "Testing download…",
-                                progress = 0.20f + frac * 0.45f,
-                                currentMbps = mbps,
-                                downloadMbps = mbps,
-                                pingMs = finalPing,
-                                jitterMs = finalJitter,
-                                samples = samples.toList()
-                            ) to null
-                        )
-                        lastEmit = nowNs
-                    }
+        val downResult = coroutineScope {
+            val probeJob = launch(Dispatchers.IO) {
+                repeat(4) {
+                    delay(650)
+                    val sample = pingOnce("1.1.1.1")
+                    if (sample != null) loadedRtts += sample
                 }
             }
-            val totalSecs = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
-            ((received * 8.0) / 1_000_000.0 / totalSecs).toFloat()
+            val dl = runCatching {
+                val url = URL("https://speed.cloudflare.com/__down?bytes=$downBytesTotal")
+                downConn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 15000
+                    instanceFollowRedirects = true
+                }
+                val startNs = System.nanoTime()
+                var received = 0L
+                var lastEmit = startNs
+                val buf = ByteArray(32 * 1024)
+                downConn!!.inputStream.use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        received += n
+                        val nowNs = System.nanoTime()
+                        if (nowNs - lastEmit >= 120_000_000L) {
+                            val secs = ((nowNs - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                            val mbps = ((received * 8.0) / 1_000_000.0 / secs).toFloat()
+                            samples += mbps
+                            val frac = (received.toFloat() / downBytesTotal).coerceIn(0f, 1f)
+                            val curLoaded = loadedRtts.toList().takeIf { it.isNotEmpty() }?.average()?.toFloat()
+                            emit(
+                                SpeedTestLiveState(
+                                    running = true,
+                                    phase = "Testing download…",
+                                    progress = 0.20f + frac * 0.45f,
+                                    currentMbps = mbps,
+                                    downloadMbps = mbps,
+                                    pingMs = finalPing,
+                                    jitterMs = finalJitter,
+                                    loadedPingMs = curLoaded,
+                                    bufferbloatGrade = curLoaded?.let { DiagnosticReportBuilder.gradeBufferbloat(finalPing, it) },
+                                    samples = samples.toList()
+                                ) to null
+                            )
+                            lastEmit = nowNs
+                        }
+                    }
+                }
+                val totalSecs = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                ((received * 8.0) / 1_000_000.0 / totalSecs).toFloat()
+            }
+            probeJob.cancel()
+            dl
         }
         downConn?.disconnect()
+        val loadedPingAvg = loadedRtts.toList().takeIf { it.isNotEmpty() }?.average()?.toFloat()
+        val bloatGrade = loadedPingAvg?.let { DiagnosticReportBuilder.gradeBufferbloat(finalPing, it) }
 
         val finalDown = downResult.getOrElse { ex ->
             emit(
@@ -613,6 +738,8 @@ class LanScanner {
                     phase = "Download failed",
                     pingMs = finalPing,
                     jitterMs = finalJitter,
+                    loadedPingMs = loadedPingAvg,
+                    bufferbloatGrade = bloatGrade,
                     error = "Download test failed: ${ex.message?.take(80) ?: "network error"}"
                 ) to null
             )
@@ -658,6 +785,8 @@ class LanScanner {
                                 uploadMbps = mbps,
                                 pingMs = finalPing,
                                 jitterMs = finalJitter,
+                                loadedPingMs = loadedPingAvg,
+                                bufferbloatGrade = bloatGrade,
                                 samples = (samples + upSamples).toList()
                             ) to null
                         )
@@ -681,7 +810,9 @@ class LanScanner {
             pingMs = finalPing,
             jitterMs = finalJitter,
             packetLossPercent = lossPct,
-            serverLabel = "Cloudflare Edge (HTTPS)"
+            serverLabel = "Cloudflare Edge (HTTPS)",
+            loadedPingMs = loadedPingAvg,
+            bufferbloatGrade = bloatGrade
         )
         emit(
             SpeedTestLiveState(
@@ -693,6 +824,8 @@ class LanScanner {
                 uploadMbps = finalUp,
                 pingMs = finalPing,
                 jitterMs = finalJitter,
+                loadedPingMs = loadedPingAvg,
+                bufferbloatGrade = bloatGrade,
                 samples = (samples + upSamples).toList()
             ) to result
         )

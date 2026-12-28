@@ -101,6 +101,7 @@ fun ToolsScreen(
     onRunPortScan: () -> Unit,
     onDnsQueryChange: (String) -> Unit,
     onRunDnsLookup: () -> Unit,
+    onRunDnsBenchmark: () -> Unit,
     onShareProfileQr: (SavedWifiProfile) -> Unit
 ) {
     val haptics = LocalWaveHaptics.current
@@ -264,6 +265,26 @@ fun ToolsScreen(
                             SpeedStat("Upload", NetworkFormatters.formatMbps(if (speed.uploadMbps > 0f) speed.uploadMbps else state.preferences.speedHistory.firstOrNull()?.uploadMbps ?: 0f), waveColors.chartUpload)
                             SpeedStat("Ping", "${"%.1f".format(if (speed.pingMs > 0f) speed.pingMs else state.preferences.speedHistory.firstOrNull()?.pingMs ?: 0f)} ms", waveColors.chartLatency)
                         }
+                        val shownLoaded = speed.loadedPingMs ?: state.preferences.speedHistory.firstOrNull()?.loadedPingMs
+                        val shownGrade = speed.bufferbloatGrade ?: state.preferences.speedHistory.firstOrNull()?.bufferbloatGrade
+                        if (shownLoaded != null && shownGrade != null) {
+                            val gradeColor = when (shownGrade) {
+                                "A+", "A" -> waveColors.good
+                                "B" -> MaterialTheme.colorScheme.primary
+                                "C" -> waveColors.warn
+                                else -> waveColors.bad
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Surface(shape = CircleShape, color = gradeColor.copy(alpha = 0.14f)) {
+                                Text(
+                                    text = "Bufferbloat: Grade $shownGrade · Loaded Ping ${"%.0f".format(shownLoaded)} ms",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = gradeColor,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                         if (speed.samples.size >= 2) {
                             Spacer(Modifier.height(8.dp))
                             SparklineChart(values = speed.samples, lineColor = MaterialTheme.colorScheme.primary)
@@ -284,9 +305,10 @@ fun ToolsScreen(
                         Text("Recent Speed Tests", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
                         state.preferences.speedHistory.take(4).forEach { r ->
+                            val bloatNote = r.bufferbloatGrade?.let { " · $it" }.orEmpty()
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Down ${NetworkFormatters.formatMbps(r.downloadMbps)} · Up ${NetworkFormatters.formatMbps(r.uploadMbps)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                Text("${dateFmt.format(Date(r.timestampMs))} · ${"%.0f".format(r.pingMs)} ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${dateFmt.format(Date(r.timestampMs))} · ${"%.0f".format(r.pingMs)} ms$bloatNote", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -459,9 +481,9 @@ fun ToolsScreen(
             }
 
             item {
-                SectionHeader("DNS Lookup", "Finds the IP address for any website")
+                SectionHeader("DNS Lookup & Speed Compare", "Check website IP and find the fastest DNS server")
                 Spacer(Modifier.height(4.dp))
-                ExpressiveCard(cornerRadius = 26.dp) {
+                ExpressiveCard(cornerRadius = 24.dp) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = state.dnsQuery,
@@ -477,7 +499,7 @@ fun ToolsScreen(
                             Text("Look Up")
                         }
                     }
-                    if (state.dnsLoading) {
+                    if (state.dnsLoading || state.dnsBenchmarkRunning) {
                         Spacer(Modifier.height(8.dp))
                         LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
@@ -487,6 +509,56 @@ fun ToolsScreen(
                         else {
                             Text("${dns.hostname} found in ${dns.latencyMs} ms", style = MaterialTheme.typography.labelLarge, color = waveColors.good)
                             dns.addresses.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { haptics.pulseWave(); onRunDnsBenchmark() },
+                        enabled = !state.dnsBenchmarkRunning,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.dnsBenchmarkRunning) "Comparing DNS Servers…" else "Compare DNS Speeds")
+                    }
+                    if (state.dnsBenchmarks.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        val fastestMs = state.dnsBenchmarks.firstOrNull { it.latencyMs != null }?.latencyMs
+                        val maxMs = (state.dnsBenchmarks.mapNotNull { it.latencyMs }.maxOrNull() ?: 100L).coerceAtLeast(10L)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.dnsBenchmarks.forEachIndexed { idx, entry ->
+                                val isFastest = idx == 0 && entry.latencyMs != null
+                                val tint = when {
+                                    entry.latencyMs == null -> waveColors.bad
+                                    isFastest -> waveColors.good
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${entry.label} (${entry.serverIp})", style = MaterialTheme.typography.labelLarge)
+                                            if (isFastest && fastestMs != null) {
+                                                Surface(shape = CircleShape, color = waveColors.goodContainer) {
+                                                    Text("Fastest", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = waveColors.onGoodContainer, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            entry.latencyMs?.let { "$it ms" } ?: (entry.error ?: "Timeout"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = tint
+                                        )
+                                    }
+                                    if (entry.latencyMs != null) {
+                                        val frac = (entry.latencyMs.toFloat() / maxMs.toFloat()).coerceIn(0.08f, 1f)
+                                        Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                                            Box(modifier = Modifier.fillMaxWidth(frac).height(6.dp).clip(CircleShape).background(tint))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

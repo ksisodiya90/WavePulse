@@ -13,6 +13,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.MloLink
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
@@ -23,6 +24,7 @@ import app.wavepulse.wifi.domain.IeDecoder
 import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.model.ConnectedWifiInfo
 import app.wavepulse.wifi.model.DecodedIeInfo
+import app.wavepulse.wifi.model.MloLinkInfo
 import app.wavepulse.wifi.model.NearbyNetwork
 import app.wavepulse.wifi.model.ScanThrottleStatus
 import app.wavepulse.wifi.model.WifiBand
@@ -310,6 +312,41 @@ class AndroidWifiMonitor(private val context: Context) {
 
         val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+        val vpnActive = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        val privateDnsActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            linkProps?.isPrivateDnsActive == true
+        } else false
+        val privateDnsServer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            linkProps?.privateDnsServerName?.takeIf { it.isNotBlank() }
+        } else null
+        val mtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            linkProps?.mtu?.takeIf { it > 0 }
+        } else null
+        val proxyHost = linkProps?.httpProxy?.host?.takeIf { it.isNotBlank() }
+        val mloLinks = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                info.affiliatedMloLinks.map { link ->
+                    val linkBand = when (link.band) {
+                        ScanResult.WIFI_BAND_24_GHZ -> "2.4 GHz"
+                        ScanResult.WIFI_BAND_5_GHZ -> "5 GHz"
+                        ScanResult.WIFI_BAND_6_GHZ -> "6 GHz"
+                        else -> "Band ${link.band}"
+                    }
+                    val st = when (link.state) {
+                        MloLink.MLO_LINK_STATE_ACTIVE -> "Active"
+                        MloLink.MLO_LINK_STATE_IDLE -> "Idle"
+                        else -> "Unassociated"
+                    }
+                    MloLinkInfo(
+                        bandLabel = linkBand,
+                        channel = link.channel,
+                        rssiDbm = link.rssi,
+                        stateLabel = st
+                    )
+                }
+            }.getOrDefault(emptyList())
+        } else emptyList()
 
         return ConnectedWifiInfo(
             ssid = displaySsid,
@@ -340,7 +377,13 @@ class AndroidWifiMonitor(private val context: Context) {
             isCaptivePortal = captive,
             gatewayBanner = gatewayBanner,
             isLiveFromOs = true,
-            channelWidthMhz = matchedWidth ?: 20
+            channelWidthMhz = matchedWidth ?: 20,
+            isPrivateDnsActive = privateDnsActive,
+            privateDnsServer = privateDnsServer,
+            mtu = mtu,
+            isVpnActive = vpnActive,
+            httpProxyHost = proxyHost,
+            mloLinks = mloLinks
         )
     }
 

@@ -1,6 +1,7 @@
 package app.wavepulse.wifi
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -34,22 +35,29 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.wavepulse.wifi.domain.DiagnosticReportBuilder
 import app.wavepulse.wifi.model.AppTab
 import app.wavepulse.wifi.ui.WavePulseViewModel
 import app.wavepulse.wifi.ui.components.FloatingNavBar
 import app.wavepulse.wifi.ui.components.FloatingTopBar
 import app.wavepulse.wifi.ui.components.PinnedScanFab
 import app.wavepulse.wifi.ui.components.QrShareSheet
+import app.wavepulse.wifi.ui.components.SignalFinderSheet
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.haptics.rememberWaveHaptics
 import app.wavepulse.wifi.ui.screens.ChannelAnalyzerScreen
@@ -148,9 +156,69 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 AppTab.TOOLS -> toolsListState
                 AppTab.CONFIG -> configListState
             }
+            var showSignalFinder by remember { mutableStateOf(false) }
+            var chromeVisible by remember { mutableStateOf(true) }
+            var scrollAccum by remember { mutableFloatStateOf(0f) }
+
             val isScrolled by remember(activeListState) {
                 derivedStateOf { activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 16 }
             }
+            val atTop by remember(activeListState) {
+                derivedStateOf { activeListState.firstVisibleItemIndex == 0 && activeListState.firstVisibleItemScrollOffset <= 4 }
+            }
+            LaunchedEffect(state.activeTab, atTop) {
+                if (atTop) {
+                    chromeVisible = true
+                    scrollAccum = 0f
+                }
+            }
+            LaunchedEffect(state.activeTab) {
+                chromeVisible = true
+                scrollAccum = 0f
+            }
+
+            val scrollConnection = remember {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        val dy = available.y
+                        if (dy < 0f) {
+                            // Scrolling down to view lower items
+                            scrollAccum = if (scrollAccum > 0f) dy else scrollAccum + dy
+                            if (scrollAccum < -48f && chromeVisible) {
+                                chromeVisible = false
+                            }
+                        } else if (dy > 0f) {
+                            // Scrolling up toward top items
+                            scrollAccum = if (scrollAccum < 0f) dy else scrollAccum + dy
+                            if (scrollAccum > 24f && !chromeVisible) {
+                                chromeVisible = true
+                            }
+                        }
+                        return Offset.Zero
+                    }
+                }
+            }
+
+            val shareDiagnosticReport: () -> Unit = {
+                val rec = state.channelScores5.firstOrNull { it.isRecommended }
+                    ?.let { "5 GHz Channel ${it.channel}" }
+                    ?: state.channelScores24.firstOrNull { it.isRecommended }?.let { "2.4 GHz Channel ${it.channel}" }
+                val report = DiagnosticReportBuilder.buildShareableReport(
+                    wifi = state.wifiInfo,
+                    health = state.healthReport,
+                    deviceCount = state.devices.size,
+                    nearbyCount = state.nearbyNetworks.size,
+                    recommendedChannel = rec,
+                    lastSpeed = state.preferences.speedHistory.firstOrNull()
+                )
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "WavePulse Wi-Fi Report")
+                    putExtra(Intent.EXTRA_TEXT, report)
+                }
+                runCatching { context.startActivity(Intent.createChooser(sendIntent, "Share Wi-Fi Report")) }
+            }
+
             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val hasScanFab = state.activeTab == AppTab.DEVICES || state.activeTab == AppTab.ANALYZE
@@ -162,7 +230,12 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
             )
             val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
-            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .nestedScroll(scrollConnection)
+            ) {
                 AnimatedContent(
                     targetState = state.activeTab,
                     transitionSpec = { fadeIn(tabEffectsSpec) togetherWith fadeOut(tabEffectsSpec) },
@@ -179,6 +252,8 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                                 val cfg = state.routerConfig
                                 qrSheet = QrSheetData(cfg.ssid, cfg.password, cfg.security, cfg.hiddenSsid)
                             },
+                            onOpenSignalFinder = { showSignalFinder = true },
+                            onShareReport = shareDiagnosticReport,
                             onNavigateTab = vm::selectTab,
                             onScanLan = vm::runLanDiscovery,
                             onRefreshWifi = { vm.refreshAll(userInitiated = true) }
@@ -202,6 +277,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             listState = analyzeListState,
                             contentPadding = contentPadding,
                             onApplyRecommendedChannel = vm::applyRecommendedChannel,
+                            onOpenSignalFinder = { showSignalFinder = true },
                             onRecordHeatmapPoint = vm::recordHeatmapPoint,
                             onChangeFloorPlan = vm::setActiveFloorPlan,
                             onClearHeatmap = vm::clearActiveHeatmap
@@ -220,6 +296,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onRunPortScan = { vm.runPortScan() },
                             onDnsQueryChange = vm::setDnsQuery,
                             onRunDnsLookup = vm::runDnsLookup,
+                            onRunDnsBenchmark = vm::runDnsBenchmark,
                             onShareProfileQr = { p -> qrSheet = QrSheetData(p.ssid, p.password, p.security, p.hidden) }
                         )
                         AppTab.CONFIG -> ConfigScreen(
@@ -232,6 +309,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onRebootRouter = vm::rebootRouter,
                             onSaveRouterProfile = vm::saveRouterProfile,
                             onShareGuestQr = { s, p -> qrSheet = QrSheetData(s, p, "WPA2") },
+                            onShareReport = shareDiagnosticReport,
                             onExportEncryptedBackup = { pass ->
                                 pendingBackupPass = pass
                                 exportLauncher.launch("wavepulse-backup.wpb")
@@ -265,6 +343,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     badge = state.dataSourceBadge,
                     isScanning = state.isScanning,
                     scrolled = isScrolled,
+                    visible = chromeVisible,
                     onBadgeClick = { vm.selectTab(AppTab.CONFIG) },
                     onRefreshClick = { vm.refreshAll(userInitiated = true) },
                     modifier = Modifier.align(Alignment.TopCenter)
@@ -274,7 +353,13 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = navBottom + if (hasScanFab) 156.dp else 94.dp, start = 20.dp, end = 20.dp)
+                        .padding(
+                            bottom = navBottom + if (chromeVisible) {
+                                if (hasScanFab) 156.dp else 94.dp
+                            } else 24.dp,
+                            start = 20.dp,
+                            end = 20.dp
+                        )
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
@@ -288,6 +373,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     PinnedScanFab(
                         label = "Scan Devices",
                         isScanning = state.isScanning,
+                        visible = chromeVisible,
                         onClick = vm::runLanDiscovery,
                         modifier = Modifier.align(Alignment.BottomEnd)
                     )
@@ -295,6 +381,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                     PinnedScanFab(
                         label = "Scan Networks",
                         isScanning = state.isScanning,
+                        visible = chromeVisible,
                         onClick = { vm.refreshAll(userInitiated = true) },
                         modifier = Modifier.align(Alignment.BottomEnd)
                     )
@@ -303,9 +390,17 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                 FloatingNavBar(
                     activeTab = state.activeTab,
                     deviceCount = state.devices.count { !it.isBlocked },
+                    visible = chromeVisible,
                     onTabSelected = vm::selectTab,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
+
+                if (showSignalFinder) {
+                    SignalFinderSheet(
+                        wifi = state.wifiInfo,
+                        onDismiss = { showSignalFinder = false }
+                    )
+                }
 
                 qrSheet?.let { qr ->
                     QrShareSheet(

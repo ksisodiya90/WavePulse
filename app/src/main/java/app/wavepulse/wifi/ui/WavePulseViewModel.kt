@@ -717,6 +717,23 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun runDnsBenchmark() {
+        val query = _uiState.value.dnsQuery.trim().ifBlank { "one.one.one.one" }
+        val systemDns = _uiState.value.wifiInfo?.dnsServers?.firstOrNull()
+        viewModelScope.launch {
+            _uiState.update { it.copy(dnsBenchmarkRunning = true) }
+            val results = repo.lanScanner.benchmarkDnsResolvers(query, systemDns)
+            val fastest = results.firstOrNull { it.latencyMs != null }
+            _uiState.update {
+                it.copy(
+                    dnsBenchmarkRunning = false,
+                    dnsBenchmarks = results,
+                    toastMessage = fastest?.let { f -> "Fastest DNS: ${f.label} (${f.latencyMs} ms)" }
+                )
+            }
+        }
+    }
+
     fun suggestWifiProfile(ssid: String, password: String, security: String, hidden: Boolean) {
         val res = repo.wifiMonitor.suggestWifiProfile(ssid, password, security, hidden)
         showToast(res.getOrElse { it.message ?: "Failed to suggest Wi-Fi profile" })

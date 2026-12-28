@@ -34,9 +34,11 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -89,6 +91,7 @@ fun ChannelAnalyzerScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onApplyRecommendedChannel: (WifiBand, Int) -> Unit,
+    onOpenSignalFinder: () -> Unit,
     onRecordHeatmapPoint: (Float, Float) -> Unit,
     onChangeFloorPlan: (String) -> Unit,
     onClearHeatmap: () -> Unit
@@ -162,7 +165,7 @@ fun ChannelAnalyzerScreen(
             }
         }
 
-        // Clear Scan Limit Status
+        // Clear Scan Limit Status + Walk-Around Signal Finder button
         item {
             ExpressiveCard(
                 containerColor = if (state.scanThrottle.isLikelyThrottled) waveColors.warnContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -192,6 +195,16 @@ fun ChannelAnalyzerScreen(
                     }) {
                         Text("Dev Options")
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = { haptics.tap(); onOpenSignalFinder() },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.TrackChanges, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open Walk-Around Signal Finder")
                 }
             }
         }

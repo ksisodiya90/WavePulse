@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -102,6 +103,7 @@ fun ConfigScreen(
     onRebootRouter: () -> Unit,
     onSaveRouterProfile: (RouterProfile) -> Unit,
     onShareGuestQr: (ssid: String, password: String) -> Unit,
+    onShareReport: () -> Unit,
     onExportEncryptedBackup: (passphrase: String) -> Unit,
     onImportEncryptedBackup: (passphrase: String) -> Unit,
     onClearLocalHistory: () -> Unit,
@@ -419,6 +421,11 @@ fun ConfigScreen(
                         Icon(Icons.Rounded.Restore, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp)); Text("Restore")
                     }
+                }
+                Spacer(Modifier.height(6.dp))
+                FilledTonalButton(onClick = { haptics.tap(); onShareReport() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp)); Text("Share Wi-Fi Report (No Passwords)")
                 }
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(onClick = { haptics.blockOrAlert(); onClearLocalHistory() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
