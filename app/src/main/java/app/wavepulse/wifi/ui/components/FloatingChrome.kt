@@ -71,8 +71,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wavepulse.wifi.model.AppTab
 import app.wavepulse.wifi.model.DataSourceBadge
+import app.wavepulse.wifi.model.UiStyle
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.theme.LocalWaveColors
+import app.wavepulse.wifi.ui.theme.LocalWaveStyle
 
 /**
  * Material 3 Expressive Floating Top Bar with Settings integrated cleanly in the bar:
@@ -93,6 +95,7 @@ fun FloatingTopBar(
     modifier: Modifier = Modifier
 ) {
     val waveColors = LocalWaveColors.current
+    val style = LocalWaveStyle.current
     val haptics = LocalWaveHaptics.current
     val motion = MaterialTheme.motionScheme
 
@@ -104,7 +107,7 @@ fun FloatingTopBar(
         label = "topBarHide"
     )
     val elevation by animateDpAsState(
-        targetValue = if (scrolled) 10.dp else 4.dp,
+        targetValue = if (style.isCyber) 2.dp else if (scrolled) 10.dp else 4.dp,
         animationSpec = motion.defaultSpatialSpec(),
         label = "topBarElevation"
     )
@@ -129,6 +132,17 @@ fun FloatingTopBar(
         DataSourceBadge.LIMITED -> waveColors.warn
         DataSourceBadge.OFFLINE -> waveColors.bad
     }
+    val barShape = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> CircleShape
+        UiStyle.TACTICAL -> RoundedCornerShape(10.dp)
+        UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+    }
+    val barBorderColor = when {
+        style.neonBorderGlow -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+        style.isCyber -> waveColors.floatingBorder
+        style.showHudDecor -> MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    }
 
     Box(
         modifier = modifier
@@ -142,11 +156,11 @@ fun FloatingTopBar(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = CircleShape,
+            shape = barShape,
             color = waveColors.floatingSurface,
             tonalElevation = elevation,
             shadowElevation = elevation,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            border = BorderStroke(style.borderWidth, barBorderColor)
         ) {
             Row(
                 modifier = Modifier
@@ -157,14 +171,29 @@ fun FloatingTopBar(
                 Box(
                     modifier = Modifier
                         .size(42.dp)
-                        .clip(MaterialShapes.Cookie9Sided.toShape())
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .clip(
+                            when (style.uiStyle) {
+                                UiStyle.EXPRESSIVE -> MaterialShapes.Cookie9Sided.toShape()
+                                UiStyle.TACTICAL -> RoundedCornerShape(6.dp)
+                                UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+                            }
+                        )
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .then(
+                            if (style.showHudDecor) {
+                                Modifier.border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                    if (style.isTactical) RoundedCornerShape(6.dp) else RoundedCornerShape(2.dp)
+                                )
+                            } else Modifier
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Wifi,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = if (style.isCyber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -173,10 +202,12 @@ fun FloatingTopBar(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (settingsOpen) "Settings" else ssid,
+                        text = if (settingsOpen) {
+                            if (style.showHudDecor) "SETTINGS" else "Settings"
+                        } else ssid,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (style.isCyber && !settingsOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -187,11 +218,13 @@ fun FloatingTopBar(
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
-                                .clip(CircleShape)
+                                .clip(if (style.useMono) RoundedCornerShape(1.dp) else CircleShape)
                                 .background(dotColor)
                         )
                         Text(
-                            text = if (settingsOpen) "Tap Settings again to close" else "${badge.label} · $subtitle",
+                            text = if (settingsOpen) "Tap Settings again to close"
+                            else if (style.showHudDecor) "${badge.label.uppercase()} // $subtitle"
+                            else "${badge.label} · $subtitle",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -205,7 +238,7 @@ fun FloatingTopBar(
                 // Expressive Refresh Action
                 TopBarMorphButton(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    contentColor = if (style.isCyber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = {
                         haptics.pulseWave()
                         refreshTurns += 360f
@@ -215,14 +248,14 @@ fun FloatingTopBar(
                     if (isScanning) {
                         CircularProgressIndicator(
                             strokeWidth = 2.5.dp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = if (style.isCyber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(19.dp)
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Refresh Wi-Fi",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = if (style.isCyber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
                                 .size(21.dp)
                                 .rotate(refreshAngle)
@@ -273,6 +306,7 @@ private fun TopBarMorphButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val style = LocalWaveStyle.current
     val motion = MaterialTheme.motionScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -281,8 +315,13 @@ private fun TopBarMorphButton(
         animationSpec = motion.fastSpatialSpec(),
         label = "topBtnScale"
     )
+    val targetCorner = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> if (pressed) 12.dp else 20.dp
+        UiStyle.TACTICAL -> if (pressed) 4.dp else 7.dp
+        UiStyle.TERMINAL -> 2.dp
+    }
     val corner by animateDpAsState(
-        targetValue = if (pressed) 12.dp else 20.dp,
+        targetValue = targetCorner,
         animationSpec = motion.fastSpatialSpec(),
         label = "topBtnCorner"
     )
@@ -294,7 +333,10 @@ private fun TopBarMorphButton(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = RoundedCornerShape(corner),
         color = containerColor,
-        contentColor = contentColor
+        contentColor = contentColor,
+        border = if (style.showHudDecor || style.neonBorderGlow) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (style.neonBorderGlow) 0.55f else 0.30f))
+        } else null
     ) {
         Box(contentAlignment = Alignment.Center) {
             content()
@@ -314,6 +356,7 @@ fun PinnedScanFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val style = LocalWaveStyle.current
     val haptics = LocalWaveHaptics.current
     val motion = MaterialTheme.motionScheme
     val hideProgress by animateFloatAsState(
@@ -328,8 +371,13 @@ fun PinnedScanFab(
         animationSpec = motion.fastSpatialSpec(),
         label = "fabPressScale"
     )
+    val targetCorner = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> if (pressed) 14.dp else 22.dp
+        UiStyle.TACTICAL -> if (pressed) 4.dp else 8.dp
+        UiStyle.TERMINAL -> 2.dp
+    }
     val fabCorner by animateDpAsState(
-        targetValue = if (pressed) 14.dp else 22.dp,
+        targetValue = targetCorner,
         animationSpec = motion.fastSpatialSpec(),
         label = "fabCorner"
     )
@@ -344,7 +392,7 @@ fun PinnedScanFab(
         shape = RoundedCornerShape(fabCorner),
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
-        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (style.isCyber) 4.dp else 8.dp),
         modifier = modifier
             .graphicsLayer {
                 translationY = hideProgress * (size.height + 260f)
@@ -371,7 +419,11 @@ fun PinnedScanFab(
         },
         text = {
             Text(
-                text = if (isScanning) "Scanning…" else label,
+                text = when {
+                    isScanning -> if (style.showHudDecor) "SCANNING…" else "Scanning…"
+                    style.showHudDecor -> label.uppercase()
+                    else -> label
+                },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -414,6 +466,7 @@ fun FloatingNavBar(
     modifier: Modifier = Modifier
 ) {
     val waveColors = LocalWaveColors.current
+    val style = LocalWaveStyle.current
     val haptics = LocalWaveHaptics.current
     val motion = MaterialTheme.motionScheme
     val hideProgress by animateFloatAsState(
@@ -421,6 +474,17 @@ fun FloatingNavBar(
         animationSpec = motion.defaultSpatialSpec(),
         label = "navBarHide"
     )
+    val dockShape = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> RoundedCornerShape(32.dp)
+        UiStyle.TACTICAL -> RoundedCornerShape(10.dp)
+        UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+    }
+    val dockBorder = when {
+        style.neonBorderGlow -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+        style.isCyber -> waveColors.floatingBorder
+        style.showHudDecor -> MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    }
 
     Row(
         modifier = modifier
@@ -437,11 +501,11 @@ fun FloatingNavBar(
         // 4-Tab Floating Pill
         Surface(
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(32.dp),
+            shape = dockShape,
             color = waveColors.floatingSurface,
-            tonalElevation = 10.dp,
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            tonalElevation = if (style.isCyber) 2.dp else 10.dp,
+            shadowElevation = if (style.isCyber) 4.dp else 12.dp,
+            border = BorderStroke(style.borderWidth, dockBorder)
         ) {
             Row(
                 modifier = Modifier
@@ -465,23 +529,40 @@ fun FloatingNavBar(
                         animationSpec = motion.fastSpatialSpec(),
                         label = "navIconPop"
                     )
+                    val targetCorner = when (style.uiStyle) {
+                        UiStyle.EXPRESSIVE -> if (pressed) 14.dp else 26.dp
+                        UiStyle.TACTICAL -> if (pressed) 4.dp else 7.dp
+                        UiStyle.TERMINAL -> 2.dp
+                    }
                     val cornerRadius by animateDpAsState(
-                        targetValue = if (pressed) 14.dp else 26.dp,
+                        targetValue = targetCorner,
                         animationSpec = motion.fastSpatialSpec(),
                         label = "navCorner"
                     )
                     val pillColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                        targetValue = when {
+                            selected && style.isCyber -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                            selected -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> Color.Transparent
+                        },
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navPill"
                     )
                     val pillBorder by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f) else Color.Transparent,
+                        targetValue = when {
+                            selected && style.isCyber -> MaterialTheme.colorScheme.primary.copy(alpha = if (style.neonBorderGlow) 0.85f else 0.58f)
+                            selected -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                            else -> Color.Transparent
+                        },
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navPillBorder"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f),
+                        targetValue = when {
+                            selected && style.isCyber -> MaterialTheme.colorScheme.primary
+                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
+                        },
                         animationSpec = motion.fastEffectsSpec(),
                         label = "navInk"
                     )
@@ -526,7 +607,7 @@ fun FloatingNavBar(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .offset(x = 9.dp, y = (-5).dp)
-                                            .clip(CircleShape)
+                                            .clip(if (style.useMono) RoundedCornerShape(2.dp) else CircleShape)
                                             .background(MaterialTheme.colorScheme.primary)
                                             .padding(horizontal = 4.dp, vertical = 1.dp),
                                         contentAlignment = Alignment.Center
@@ -543,8 +624,8 @@ fun FloatingNavBar(
                                 }
                             }
                             Text(
-                                text = dest.tab.label,
-                                fontSize = 11.5.sp,
+                                text = if (style.showHudDecor) dest.tab.label.uppercase() else dest.tab.label,
+                                fontSize = if (style.useMono) 10.sp else 11.5.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = contentColor,
@@ -558,7 +639,7 @@ fun FloatingNavBar(
             }
         }
 
-        // Detached Big Circular Prime Speed Test Button (last button on the right)
+        // Detached Big Circular Prime Speed Test Button (always circular so reveal morph matches cleanly)
         val speedInteraction = remember { MutableInteractionSource() }
         val speedPressed by speedInteraction.collectIsPressedAsState()
         val speedScale by animateFloatAsState(
@@ -592,9 +673,13 @@ fun FloatingNavBar(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            tonalElevation = 10.dp,
-            shadowElevation = 14.dp,
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+            tonalElevation = if (style.isCyber) 4.dp else 10.dp,
+            shadowElevation = if (style.isCyber) 8.dp else 14.dp,
+            border = BorderStroke(
+                if (style.neonBorderGlow) 2.2.dp else 1.5.dp,
+                if (style.isCyber) MaterialTheme.colorScheme.secondary.copy(alpha = 0.78f)
+                else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            )
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (isSpeedTesting) {

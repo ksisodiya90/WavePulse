@@ -1,7 +1,7 @@
 # WavePulse — Local-First Material 3 Expressive Wi-Fi Manager
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20v2.4.0%20(1.76%20MB)-006879?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.4.0.apk)
-[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=4F54A6)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.4.0)
+[![Download APK](https://img.shields.io/badge/Download-APK%20v2.5.0%20(1.78%20MB)-FF2E9F?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.0.apk)
+[![GitHub Release](https://img.shields.io/github/v/release/ksisodiya90/WavePulse?style=for-the-badge&color=00E5FF)](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.0)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-006C51?style=for-the-badge&logo=android&logoColor=white)](#download--install)
 
 A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and router management workbench built with **Kotlin**, **Jetpack Compose**, and **Material 3 Expressive** (`androidx.compose.material3:material3:1.5.0-alpha18`).
@@ -14,22 +14,37 @@ A native, local-first Android Wi-Fi diagnostics, RF analysis, LAN inventory, and
 
 | Build | File | Size | Signatures | SHA-256 |
 | --- | --- | --- | --- | --- |
-| **Latest Release APK (v2.4.0)** | [`WavePulse-v2.4.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.4.0.apk) | **1.76 MB** (`1,847,431` B) | v1 + v2 + v3 | `ea6f9b1afdb6ba70c5229fb210f2d19a69e9e69a1875d45118c9d9c471f5aeaa` |
+| **Latest Release APK (v2.5.0)** | [`WavePulse-v2.5.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.0.apk) | **1.78 MB** (`1,863,808` B) | v1 + v2 + v3 | `1e44a04324fe1cce4acaf282ffb1e8f7e5d5983f503ba331dc8ff3a68a57b32a` |
 
-- **Direct APK Download**: [Download `WavePulse-v2.4.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.4.0.apk)
-- **GitHub File View**: [`releases/WavePulse-v2.4.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.4.0.apk)
-- **Release Notes**: [WavePulse v2.4.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.4.0)
+- **Direct APK Download**: [Download `WavePulse-v2.5.0.apk`](https://github.com/ksisodiya90/WavePulse/raw/refs/heads/main/releases/WavePulse-v2.5.0.apk)
+- **GitHub File View**: [`releases/WavePulse-v2.5.0.apk`](https://github.com/ksisodiya90/WavePulse/blob/main/releases/WavePulse-v2.5.0.apk)
+- **Release Notes**: [WavePulse v2.5.0](https://github.com/ksisodiya90/WavePulse/releases/tag/v2.5.0)
 - **Source Code ZIP**: [Download main branch ZIP](https://github.com/ksisodiya90/WavePulse/archive/refs/heads/main.zip)
 
 ### Important Android Setup (for live SSID, BSSID & AP Scans)
-1. Install `WavePulse-v2.4.0.apk` (`versionCode 8` — upgrades cleanly over `v1.0.1`–`v2.3.0`; uninstall `v1.0.0-debug` if previously installed).
+1. Install `WavePulse-v2.5.0.apk` (`versionCode 9` — upgrades cleanly over `v1.0.1`–`v2.4.0`; uninstall `v1.0.0-debug` if previously installed).
 2. Grant **Precise Location** permission when prompted (`ACCESS_FINE_LOCATION` + `NEARBY_WIFI_DEVICES`).
 3. Keep your phone's **Location Services toggle** turned **ON** — Android 10–16 hides SSID, BSSID, and nearby AP scan results when Location is disabled.
 4. Optional: in **Developer Options**, enable **Wi-Fi scan throttling** override for continuous local testing (shortcut included in **Channels** and **Settings**).
 
 ---
 
-## What's New in `v2.4.0` (Detached Circular Speed Button & Circular Reveal)
+## What's New in `v2.5.0` (Cyber / Neon Themes, HUD & Console Styles)
+
+- **7 Visual Color Themes** in **Settings → Look, Themes & Cyber Style** (horizontal obsidian swatch gallery with smooth animated color cross-fades):
+  - **Expressive** (default Material You / Light / Dark / Pure Black)
+  - **Neon Pink** (synthwave magenta `#FF2E9F` & electric cyan `#00FFF0` on midnight indigo)
+  - **Watchdog** (ctOS cyan `#00E5FF` & breach coral `#FF3B6B` on deep obsidian)
+  - **Terminal Green** (classic phosphor `#00FF41` & acid lime `#A9FF00`)
+  - **Amber CRT** (IBM 3278 monochrome amber `#FFB000` glow)
+  - **Red Alert** (tactical crimson `#FF2A4B` & acid hazard yellow `#FFE600`)
+  - **Ghost Blue** (arctic ice `#40C4FF` & ultraviolet `#7C4DFF`)
+- **3 Switchable Interface Styles**: **`Rounded`** (soft M3 Expressive pills & curves), **`HUD`** (sharp tactical frames, corner reticle brackets, radar-ticked gauge, uppercase monospace headers), and **`Console`** (compact full-monospace CLI layout).
+- **Cyber FX Toggles & Real Watchdog Live Console**: Optional non-blocking **CRT Scanlines Overlay**, **Neon Border Glow** hairline borders across cards/bars/docks, and a **Watchdog Live Console** on **Home** showing real timestamped Wi-Fi, AP scan, LAN discovery, DNS benchmark, speed test, port scan, Wake-on-LAN, and router events — zero fake telemetry.
+
+---
+
+## Included from `v2.4.0` (Detached Circular Speed Button & Circular Reveal)
 
 - **4-Tab Floating Pill + Big Circular Speed Button**: Bottom dock now floats **`Home` · `Devices` · `Channels` · `Tools`** inside a sleek pill on the left, with a detached **62 dp circular primary Speed button** as the last button on the right (with live spinner when a test runs and spring press feedback).
 - **True Circular Reveal & Collapse Animation**: Tapping the circular Speed button expands a full-page **Speed Test** overlay outward from that **exact button's center coordinates** (`CircularRevealShape`, `primary` liquid color morphing into `background`), covering the entire screen. Tapping **Back** (or using Android's system Back gesture) collapses the whole page right back into the exact same circle.

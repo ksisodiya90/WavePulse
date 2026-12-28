@@ -28,6 +28,8 @@ import app.wavepulse.wifi.model.RoamingEvent
 import app.wavepulse.wifi.model.RouterProfile
 import app.wavepulse.wifi.model.RouterWifiConfig
 import app.wavepulse.wifi.model.ThemeMode
+import app.wavepulse.wifi.model.ThemePreset
+import app.wavepulse.wifi.model.UiStyle
 import app.wavepulse.wifi.model.WavePulseUiState
 import app.wavepulse.wifi.model.WifiBand
 import app.wavepulse.wifi.model.WifiSnapshotRow
@@ -43,6 +45,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
@@ -50,9 +55,16 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val repo = (application as WavePulseApp).repository
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val logTimeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private val _uiState = MutableStateFlow(WavePulseUiState())
     val uiState: StateFlow<WavePulseUiState> = _uiState.asStateFlow()
+
+    private fun appendConsoleLog(tag: String, msg: String) {
+        val ts = synchronized(logTimeFmt) { logTimeFmt.format(Date()) }
+        val line = "[$ts] $tag: $msg"
+        _uiState.update { st -> st.copy(consoleLog = (st.consoleLog + line).takeLast(40)) }
+    }
 
     private var telemetryJob: Job? = null
     private var pingJob: Job? = null
@@ -69,6 +81,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
     private var lastObservedChannel: Int = 0
 
     init {
+        appendConsoleLog("SYS", "WavePulse telemetry online (local-first mode)")
         viewModelScope.launch {
             repo.prefs.preferencesFlow.collect { prefs ->
                 _uiState.update { state ->
@@ -359,6 +372,14 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 )
             }
+            if (wifiInfo == null) {
+                appendConsoleLog("WIFI", "Interface disconnected")
+            } else {
+                appendConsoleLog(
+                    "SCAN",
+                    "${wifiInfo.ssid} ${wifiInfo.rssiDbm}dBm Ch${wifiInfo.channel} | ${nearby.size} APs, ${findings.size} alert(s)"
+                )
+            }
             pollSnapshot()
         }
     }
@@ -432,6 +453,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     toastMessage = "Found ${found.size} live device(s) on ${info.ssid}"
                 )
             }
+            appendConsoleLog("LAN", "Discovered ${found.size} host(s) on ${info.ssid} (${info.localIp})")
         }
     }
 
@@ -576,6 +598,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
     fun wakeDevice(device: NetworkDevice) {
         viewModelScope.launch {
             val result = repo.lanScanner.sendWakeOnLan(device.mac)
+            appendConsoleLog("NET", "WOL ${device.mac.ifBlank { device.ip }} -> ${if (result.isSuccess) "magic packet sent" else "failed"}")
             showToast(result.getOrElse { it.message ?: "Wake-on-LAN failed" })
         }
     }
@@ -615,6 +638,10 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     repo.prefs.update { prefs ->
                         prefs.copy(speedHistory = (listOf(completed) + prefs.speedHistory).take(20))
                     }
+                    appendConsoleLog(
+                        "SPD",
+                        "Down ${NetworkFormatters.formatMbps(completed.downloadMbps)} / Up ${NetworkFormatters.formatMbps(completed.uploadMbps)} (${completed.pingMs.toInt()}ms)"
+                    )
                     showToast("External test: ↓ ${NetworkFormatters.formatMbps(completed.downloadMbps)} · ↑ ${NetworkFormatters.formatMbps(completed.uploadMbps)}")
                 } else if (live.error != null) {
                     showToast(live.error)
@@ -693,6 +720,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 repo.db.upsertDevice(updated)
             }
+            appendConsoleLog("PORT", "$target -> ${openPorts.size} open port(s)")
             _uiState.update {
                 it.copy(
                     portScanRunning = false,
@@ -724,6 +752,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { it.copy(dnsBenchmarkRunning = true) }
             val results = repo.lanScanner.benchmarkDnsResolvers(query, systemDns)
             val fastest = results.firstOrNull { it.latencyMs != null }
+            appendConsoleLog("DNS", fastest?.let { "Fastest ${it.label} (${it.latencyMs}ms)" } ?: "Benchmark finished (no replies)")
             _uiState.update {
                 it.copy(
                     dnsBenchmarkRunning = false,
@@ -755,6 +784,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 is AdapterResult.Success -> {
                     repo.db.insertConfigAudit(auditEntry)
                     val auditList = repo.db.getConfigAudit()
+                    appendConsoleLog("RTR", "Config applied (${diffItems.size} field change(s))")
                     _uiState.update {
                         it.copy(
                             routerConfig = res.data,
@@ -767,6 +797,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     // Record draft audit entry so user still has dry-run rollback/template trail
                     repo.db.insertConfigAudit(auditEntry.copy(summary = "Draft / Guided Template (${res.reason.take(40)})"))
                     val auditList = repo.db.getConfigAudit()
+                    appendConsoleLog("RTR", "Dry-run template saved (no live router API)")
                     _uiState.update { it.copy(configAudit = auditList, toastMessage = res.reason) }
                 }
             }
@@ -878,6 +909,42 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateHapticIntensity(intensity: HapticIntensity) {
         viewModelScope.launch { repo.prefs.update { it.copy(hapticIntensity = intensity) } }
+    }
+
+    fun updateThemePreset(preset: ThemePreset) {
+        viewModelScope.launch {
+            repo.prefs.update {
+                it.copy(
+                    themePreset = preset,
+                    neonBorderGlow = if (preset != ThemePreset.DEFAULT && !it.neonBorderGlow) true else it.neonBorderGlow
+                )
+            }
+            appendConsoleLog("UI", "Theme switched to ${preset.label}")
+        }
+    }
+
+    fun updateUiStyle(style: UiStyle) {
+        viewModelScope.launch {
+            repo.prefs.update {
+                it.copy(
+                    uiStyle = style,
+                    showLiveConsole = style != UiStyle.EXPRESSIVE
+                )
+            }
+            appendConsoleLog("UI", "Interface style switched to ${style.label}")
+        }
+    }
+
+    fun updateScanlines(enabled: Boolean) {
+        viewModelScope.launch { repo.prefs.update { it.copy(scanlinesEnabled = enabled) } }
+    }
+
+    fun updateNeonBorderGlow(enabled: Boolean) {
+        viewModelScope.launch { repo.prefs.update { it.copy(neonBorderGlow = enabled) } }
+    }
+
+    fun updateShowLiveConsole(enabled: Boolean) {
+        viewModelScope.launch { repo.prefs.update { it.copy(showLiveConsole = enabled) } }
     }
 
     fun saveRouterProfile(profile: RouterProfile) {

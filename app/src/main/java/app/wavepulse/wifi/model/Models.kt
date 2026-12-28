@@ -27,6 +27,24 @@ enum class HapticIntensity(val label: String) {
 }
 
 @Serializable
+enum class ThemePreset(val label: String, val tagline: String, val swatchHex: Long, val accentHex: Long, val bgHex: Long) {
+    DEFAULT("Expressive", "Material You teal & indigo", 0xFF006879, 0xFF4F54A6, 0xFF0D1417),
+    NEON_PINK("Neon Pink", "Synthwave magenta & cyan", 0xFFFF2E9F, 0xFF00FFF0, 0xFF0D0221),
+    DEDSEC("Watchdog", "ctOS cyan & breach coral", 0xFF00E5FF, 0xFFFF3B6B, 0xFF070B10),
+    MATRIX("Terminal Green", "Phosphor green on obsidian", 0xFF00FF41, 0xFFA9FF00, 0xFF040B06),
+    AMBER_CRT("Amber CRT", "Classic IBM monochrome glow", 0xFFFFB000, 0xFFFFD060, 0xFF0C0702),
+    CRIMSON("Red Alert", "Tactical crimson & acid gold", 0xFFFF2A4B, 0xFFFFE600, 0xFF0D0507),
+    ICE_GHOST("Ghost Blue", "Arctic netrunner stealth", 0xFF40C4FF, 0xFF7C4DFF, 0xFF050A14)
+}
+
+@Serializable
+enum class UiStyle(val label: String, val desc: String) {
+    EXPRESSIVE("Rounded", "Smooth M3 pills & soft curves"),
+    TACTICAL("HUD", "Sharp cyber frames & mono stats"),
+    TERMINAL("Console", "Full CLI monospace & compact feed")
+}
+
+@Serializable
 enum class RouterAdapterMode(val label: String, val badge: String) {
     NONE("Not Connected", "LOCAL"),
     OPENWRT("OpenWrt Router", "OPENWRT"),
@@ -470,7 +488,12 @@ data class AppPreferences(
     val schedules: List<ParentalSchedule> = emptyList(),
     val savedWifiProfiles: List<SavedWifiProfile> = emptyList(),
     val activeFloorPlan: String = "Home Floor 1",
-    val cloudSpeedTestOptIn: Boolean = false
+    val cloudSpeedTestOptIn: Boolean = false,
+    val themePreset: ThemePreset = ThemePreset.DEFAULT,
+    val uiStyle: UiStyle = UiStyle.EXPRESSIVE,
+    val scanlinesEnabled: Boolean = false,
+    val neonBorderGlow: Boolean = false,
+    val showLiveConsole: Boolean = false
 )
 
 data class WavePulseUiState(
@@ -517,5 +540,6 @@ data class WavePulseUiState(
     val dnsResult: DnsRecordResult? = null,
     val dnsBenchmarkRunning: Boolean = false,
     val dnsBenchmarks: List<DnsBenchmarkEntry> = emptyList(),
+    val consoleLog: List<String> = emptyList(),
     val toastMessage: String? = null
 )

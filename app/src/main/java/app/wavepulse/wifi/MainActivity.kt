@@ -82,6 +82,7 @@ import app.wavepulse.wifi.ui.components.FloatingNavBar
 import app.wavepulse.wifi.ui.components.FloatingTopBar
 import app.wavepulse.wifi.ui.components.PinnedScanFab
 import app.wavepulse.wifi.ui.components.QrShareSheet
+import app.wavepulse.wifi.ui.components.ScanlinesOverlay
 import app.wavepulse.wifi.ui.components.SignalFinderSheet
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.haptics.rememberWaveHaptics
@@ -209,7 +210,15 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
         vm.clearToast()
     }
 
-    WavePulseTheme(themeMode = state.preferences.themeMode, dynamicColor = state.preferences.dynamicColor) {
+    WavePulseTheme(
+        themeMode = state.preferences.themeMode,
+        dynamicColor = state.preferences.dynamicColor,
+        themePreset = state.preferences.themePreset,
+        uiStyle = state.preferences.uiStyle,
+        scanlinesEnabled = state.preferences.scanlinesEnabled,
+        neonBorderGlow = state.preferences.neonBorderGlow,
+        showLiveConsole = state.preferences.showLiveConsole
+    ) {
         CompositionLocalProvider(LocalWaveHaptics provides haptics) {
             val pulseListState = rememberLazyListState()
             val devicesListState = rememberLazyListState()
@@ -420,7 +429,12 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onDeleteSchedule = vm::deleteSchedule,
                             onThemeModeChange = vm::updateThemeMode,
                             onDynamicColorChange = vm::updateDynamicColor,
-                            onHapticIntensityChange = vm::updateHapticIntensity
+                            onHapticIntensityChange = vm::updateHapticIntensity,
+                            onThemePresetChange = vm::updateThemePreset,
+                            onUiStyleChange = vm::updateUiStyle,
+                            onScanlinesChange = vm::updateScanlines,
+                            onNeonBorderGlowChange = vm::updateNeonBorderGlow,
+                            onShowLiveConsoleChange = vm::updateShowLiveConsole
                         )
                         AppTab.SPEED -> PulseDashboardScreen(
                             state = state,
@@ -551,6 +565,10 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             )
                         }
                     }
+                }
+
+                if (state.preferences.scanlinesEnabled) {
+                    ScanlinesOverlay()
                 }
 
                 SnackbarHost(

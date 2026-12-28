@@ -63,13 +63,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.model.AppTab
 import app.wavepulse.wifi.model.HealthGrade
+import app.wavepulse.wifi.model.UiStyle
 import app.wavepulse.wifi.model.WavePulseUiState
 import app.wavepulse.wifi.ui.components.ExpressiveCard
 import app.wavepulse.wifi.ui.components.HealthGaugeHero
@@ -79,6 +82,7 @@ import app.wavepulse.wifi.ui.components.SectionHeader
 import app.wavepulse.wifi.ui.components.SparklineChart
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.theme.LocalWaveColors
+import app.wavepulse.wifi.ui.theme.LocalWaveStyle
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -97,6 +101,7 @@ fun PulseDashboardScreen(
 ) {
     val context = LocalContext.current
     val waveColors = LocalWaveColors.current
+    val style = LocalWaveStyle.current
     val haptics = LocalWaveHaptics.current
     val wifi = state.wifiInfo
     val health = state.healthReport
@@ -112,8 +117,14 @@ fun PulseDashboardScreen(
         item {
             ScreenTitleHeader(
                 title = "Home",
-                subtitle = "Your live Wi-Fi health and quick actions"
+                subtitle = if (style.showHudDecor) "Live RF telemetry & local diagnostics" else "Your live Wi-Fi health and quick actions"
             )
+        }
+
+        if (state.preferences.showLiveConsole && state.consoleLog.isNotEmpty()) {
+            item {
+                WatchdogLiveConsoleCard(logs = state.consoleLog.takeLast(8))
+            }
         }
 
         // Plain-language readiness prompts when Android hides Wi-Fi details
@@ -551,6 +562,7 @@ private fun QuickActionTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val style = LocalWaveStyle.current
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(
@@ -558,19 +570,35 @@ private fun QuickActionTile(
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "quickActionScale"
     )
+    val baseCorner = style.cardRadius(22.dp)
+    val pressedCorner = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> 14.dp
+        UiStyle.TACTICAL -> 3.dp
+        UiStyle.TERMINAL -> 0.dp
+    }
     val corner by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (pressed) 14.dp else 22.dp,
+        targetValue = if (pressed) pressedCorner else baseCorner,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "quickActionCorner"
     )
+    val iconShape = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> CircleShape
+        UiStyle.TACTICAL -> RoundedCornerShape(6.dp)
+        UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+    }
     Surface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
         shape = RoundedCornerShape(corner),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
-        tonalElevation = 1.dp
+        border = BorderStroke(
+            style.borderWidth,
+            if (style.isCyber || style.neonBorderGlow) tint.copy(alpha = if (style.neonBorderGlow) 0.65f else 0.36f)
+            else if (style.showHudDecor) MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+        ),
+        tonalElevation = if (style.isCyber) 0.dp else 1.dp
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
@@ -579,7 +607,7 @@ private fun QuickActionTile(
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(CircleShape)
+                    .clip(iconShape)
                     .background(tint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -587,7 +615,7 @@ private fun QuickActionTile(
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = label,
+                    text = if (style.showHudDecor) label.uppercase() else label,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -598,6 +626,67 @@ private fun QuickActionTile(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchdogLiveConsoleCard(logs: List<String>) {
+    val waveColors = LocalWaveColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    ExpressiveCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        borderColor = primary.copy(alpha = 0.55f),
+        cornerRadius = 18.dp
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(waveColors.good)
+                    )
+                    Text(
+                        text = "[ LIVE TELEMETRY ]",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = primary
+                    )
+                }
+                Text(
+                    text = "REAL EVENTS · ${logs.size}",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            logs.forEach { entry ->
+                val lineTint = when {
+                    entry.contains("RTR:") -> waveColors.warn
+                    entry.contains("LAN:") || entry.contains("SPD:") -> MaterialTheme.colorScheme.secondary
+                    entry.contains("SCAN:") || entry.contains("WIFI:") -> waveColors.good
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Text(
+                    text = entry,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 14.5.sp,
+                    color = lineTint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

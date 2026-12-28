@@ -1,5 +1,6 @@
 package app.wavepulse.wifi.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -44,20 +47,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.wavepulse.wifi.model.HealthGrade
+import app.wavepulse.wifi.model.UiStyle
 import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
 import app.wavepulse.wifi.ui.theme.LocalWaveColors
+import app.wavepulse.wifi.ui.theme.LocalWaveStyle
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+    borderColor: Color = Color.Unspecified,
     cornerRadius: Dp = 24.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val haptics = LocalWaveHaptics.current
+    val style = LocalWaveStyle.current
+    val primary = MaterialTheme.colorScheme.primary
+    val fallbackOutline = MaterialTheme.colorScheme.outlineVariant
+
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -65,11 +77,24 @@ fun ExpressiveCard(
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "cardBounce"
     )
-    val animatedCorner by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (onClick != null && pressed) (cornerRadius - 6.dp).coerceAtLeast(14.dp) else cornerRadius,
+    val baseRadius = style.cardRadius(cornerRadius)
+    val pressedRadius = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> (baseRadius - 6.dp).coerceAtLeast(14.dp)
+        UiStyle.TACTICAL -> (baseRadius - 2.dp).coerceAtLeast(2.dp)
+        UiStyle.TERMINAL -> 0.dp
+    }
+    val animatedCorner by animateDpAsState(
+        targetValue = if (onClick != null && pressed) pressedRadius else baseRadius,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "cardCornerMorph"
     )
+
+    val effectiveBorderColor = when {
+        borderColor != Color.Unspecified -> borderColor
+        style.neonBorderGlow || style.isCyber -> primary.copy(alpha = style.borderAlpha)
+        style.showHudDecor -> primary.copy(alpha = 0.36f)
+        else -> fallbackOutline.copy(alpha = 0.42f)
+    }
 
     Surface(
         modifier = modifier
@@ -82,14 +107,38 @@ fun ExpressiveCard(
                         onClick()
                     }
                 } else Modifier
+            )
+            .then(
+                if (style.isTactical) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val tick = 10.dp.toPx()
+                        val stroke = 2.dp.toPx()
+                        val c = primary.copy(alpha = if (style.neonBorderGlow) 0.95f else 0.72f)
+                        val w = size.width
+                        val h = size.height
+                        // Top-left reticle bracket
+                        drawLine(c, Offset(0f, stroke / 2f), Offset(tick, stroke / 2f), strokeWidth = stroke)
+                        drawLine(c, Offset(stroke / 2f, 0f), Offset(stroke / 2f, tick), strokeWidth = stroke)
+                        // Top-right reticle bracket
+                        drawLine(c, Offset(w - tick, stroke / 2f), Offset(w, stroke / 2f), strokeWidth = stroke)
+                        drawLine(c, Offset(w - stroke / 2f, 0f), Offset(w - stroke / 2f, tick), strokeWidth = stroke)
+                        // Bottom-left reticle bracket
+                        drawLine(c, Offset(0f, h - stroke / 2f), Offset(tick, h - stroke / 2f), strokeWidth = stroke)
+                        drawLine(c, Offset(stroke / 2f, h - tick), Offset(stroke / 2f, h), strokeWidth = stroke)
+                        // Bottom-right reticle bracket
+                        drawLine(c, Offset(w - tick, h - stroke / 2f), Offset(w, h - stroke / 2f), strokeWidth = stroke)
+                        drawLine(c, Offset(w - stroke / 2f, h - tick), Offset(w - stroke / 2f, h), strokeWidth = stroke)
+                    }
+                } else Modifier
             ),
         shape = RoundedCornerShape(animatedCorner),
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = 1.dp
+        border = BorderStroke(style.borderWidth, effectiveBorderColor),
+        tonalElevation = if (style.isCyber) 0.dp else 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(if (style.useMono) 15.dp else 18.dp),
             content = content
         )
     }
@@ -106,6 +155,12 @@ fun MetricTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
+    val style = LocalWaveStyle.current
+    val iconShape = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> CircleShape
+        UiStyle.TACTICAL -> RoundedCornerShape(6.dp)
+        UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+    }
     ExpressiveCard(
         modifier = modifier,
         containerColor = containerColor,
@@ -118,7 +173,7 @@ fun MetricTile(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = label,
+                text = if (style.showHudDecor) label.uppercase() else label,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
@@ -126,7 +181,7 @@ fun MetricTile(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .clip(CircleShape)
+                    .clip(iconShape)
                     .background(tint.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -137,7 +192,7 @@ fun MetricTile(
             text = value,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (style.isCyber) tint else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = 10.dp)
         )
         Text(
@@ -158,6 +213,7 @@ fun HealthGaugeHero(
     modifier: Modifier = Modifier
 ) {
     val waveColors = LocalWaveColors.current
+    val style = LocalWaveStyle.current
     val animatedScore by animateFloatAsState(
         targetValue = score.coerceIn(0, 100) / 100f,
         animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
@@ -169,31 +225,63 @@ fun HealthGaugeHero(
         HealthGrade.FAIR -> waveColors.warn
         HealthGrade.POOR -> waveColors.bad
     }
+    val badgeShape = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> CircleShape
+        UiStyle.TACTICAL -> RoundedCornerShape(4.dp)
+        UiStyle.TERMINAL -> RoundedCornerShape(2.dp)
+    }
 
     Box(modifier = modifier.size(174.dp), contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(126.dp)
-                .clip(MaterialShapes.Sunny.toShape())
-                .background(accent.copy(alpha = 0.13f))
-        )
+        if (style.showHudDecor) {
+            Canvas(modifier = Modifier.size(174.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val outerR = size.minDimension / 2f - 2.dp.toPx()
+                val tickInner = outerR - 6.dp.toPx()
+                val tickColor = accent.copy(alpha = 0.48f)
+                for (deg in 0 until 360 step 15) {
+                    val rad = deg * PI / 180.0
+                    val len = if (deg % 45 == 0) 8.dp.toPx() else 4.dp.toPx()
+                    val r0 = outerR - len
+                    drawLine(
+                        color = if (deg % 90 == 0) accent.copy(alpha = 0.85f) else tickColor,
+                        start = Offset(center.x + (r0 * cos(rad)).toFloat(), center.y + (r0 * sin(rad)).toFloat()),
+                        end = Offset(center.x + (outerR * cos(rad)).toFloat(), center.y + (outerR * sin(rad)).toFloat()),
+                        strokeWidth = if (deg % 45 == 0) 2.2f else 1.2f
+                    )
+                }
+                drawCircle(
+                    color = accent.copy(alpha = 0.14f),
+                    radius = tickInner - 14.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(126.dp)
+                    .clip(MaterialShapes.Sunny.toShape())
+                    .background(accent.copy(alpha = 0.13f))
+            )
+        }
         CircularWavyProgressIndicator(
             progress = { animatedScore },
-            modifier = Modifier.size(166.dp),
+            modifier = Modifier.size(if (style.showHudDecor) 152.dp else 166.dp),
             color = accent,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            stroke = Stroke(width = 14f, cap = StrokeCap.Round),
-            trackStroke = Stroke(width = 12f, cap = StrokeCap.Round)
+            stroke = Stroke(width = if (style.showHudDecor) 11f else 14f, cap = StrokeCap.Round),
+            trackStroke = Stroke(width = if (style.showHudDecor) 8f else 12f, cap = StrokeCap.Round)
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "$score",
                 style = MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (style.isCyber) accent else MaterialTheme.colorScheme.onSurface
             )
             Surface(
-                shape = CircleShape,
-                color = accent.copy(alpha = 0.18f)
+                shape = badgeShape,
+                color = accent.copy(alpha = 0.18f),
+                border = if (style.showHudDecor) BorderStroke(1.dp, accent.copy(alpha = 0.55f)) else null
             ) {
                 Text(
                     text = grade.label.uppercase(),
@@ -221,8 +309,16 @@ fun SparklineChart(
     minValue: Float? = null,
     maxValue: Float? = null
 ) {
+    val style = LocalWaveStyle.current
     Canvas(modifier = modifier.fillMaxWidth().height(64.dp)) {
         if (values.size < 2) return@Canvas
+        if (style.showHudDecor) {
+            val gridColor = lineColor.copy(alpha = 0.14f)
+            for (i in 1..3) {
+                val y = size.height * i / 4f
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            }
+        }
         val min = minValue ?: values.minOrNull() ?: 0f
         val max = (maxValue ?: values.maxOrNull() ?: 1f).coerceAtLeast(min + 1f)
         val stepX = size.width / (values.size - 1).coerceAtLeast(1)
@@ -252,7 +348,7 @@ fun SparklineChart(
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.28f), lineColor.copy(alpha = 0.02f))
+                colors = listOf(lineColor.copy(alpha = if (style.isCyber) 0.34f else 0.28f), lineColor.copy(alpha = 0.02f))
             )
         )
         drawPath(
@@ -263,7 +359,7 @@ fun SparklineChart(
 
         val lastNorm = ((values.last() - min) / (max - min)).coerceIn(0f, 1f)
         val lastY = size.height - lastNorm * (size.height - 8.dp.toPx()) - 4.dp.toPx()
-        drawCircle(color = lineColor.copy(alpha = 0.28f), radius = 7.dp.toPx(), center = Offset(size.width, lastY))
+        drawCircle(color = lineColor.copy(alpha = 0.30f), radius = 7.dp.toPx(), center = Offset(size.width, lastY))
         drawCircle(color = lineColor, radius = 3.5.dp.toPx(), center = Offset(size.width, lastY))
     }
 }
@@ -274,6 +370,12 @@ fun ScreenTitleHeader(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
+    val style = LocalWaveStyle.current
+    val formattedTitle = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> title
+        UiStyle.TACTICAL -> "// ${title.uppercase()}"
+        UiStyle.TERMINAL -> "root@wavepulse:~/${title.lowercase().replace(" ", "_")}"
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -281,10 +383,10 @@ fun ScreenTitleHeader(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
-            text = title,
+            text = formattedTitle,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+            color = if (style.isCyber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
         )
         Text(
             text = subtitle,
@@ -301,6 +403,12 @@ fun SectionHeader(
     trailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val style = LocalWaveStyle.current
+    val formattedTitle = when (style.uiStyle) {
+        UiStyle.EXPRESSIVE -> title
+        UiStyle.TACTICAL -> "[ ${title.uppercase()} ]"
+        UiStyle.TERMINAL -> "> $title"
+    }
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -308,10 +416,10 @@ fun SectionHeader(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = title,
+                text = formattedTitle,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (style.showHudDecor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -322,5 +430,32 @@ fun SectionHeader(
             }
         }
         trailing?.invoke()
+    }
+}
+
+/**
+ * Lightweight, non-interactive CRT scanline overlay rendered cleanly via Canvas without blocking touch input.
+ */
+@Composable
+fun ScanlinesOverlay(
+    modifier: Modifier = Modifier,
+    alpha: Float = 0.055f
+) {
+    val lineColor = MaterialTheme.colorScheme.primary.copy(alpha = alpha)
+    val darkLine = Color.Black.copy(alpha = alpha * 1.4f)
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val spacingPx = 3.5.dp.toPx()
+        var y = 0f
+        var odd = false
+        while (y < size.height) {
+            drawLine(
+                color = if (odd) darkLine else lineColor,
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.dp.toPx()
+            )
+            y += spacingPx
+            odd = !odd
+        }
     }
 }
