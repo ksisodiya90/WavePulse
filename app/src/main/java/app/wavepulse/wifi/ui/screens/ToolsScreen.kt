@@ -1,0 +1,521 @@
+package app.wavepulse.wifi.ui.screens
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.wavepulse.wifi.domain.NetworkFormatters
+import app.wavepulse.wifi.model.PingSample
+import app.wavepulse.wifi.model.SavedWifiProfile
+import app.wavepulse.wifi.model.WavePulseUiState
+import app.wavepulse.wifi.ui.components.ExpressiveCard
+import app.wavepulse.wifi.ui.components.SectionHeader
+import app.wavepulse.wifi.ui.components.SparklineChart
+import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
+import app.wavepulse.wifi.ui.theme.LocalWaveColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ToolsScreen(
+    state: WavePulseUiState,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+    onRunSpeedTest: () -> Unit,
+    onPingTargetChange: (String) -> Unit,
+    onTogglePing: () -> Unit,
+    onClearOutages: () -> Unit,
+    onPortScanTargetChange: (String) -> Unit,
+    onRunPortScan: () -> Unit,
+    onDnsQueryChange: (String) -> Unit,
+    onRunDnsLookup: () -> Unit,
+    onShareProfileQr: (SavedWifiProfile) -> Unit
+) {
+    val haptics = LocalWaveHaptics.current
+    val waveColors = LocalWaveColors.current
+    val speed = state.speedTest
+    val dateFmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
+
+    val animProgress by animateFloatAsState(
+        targetValue = speed.progress,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "speedProgress"
+    )
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Speed Test Hero Card
+        item {
+            SectionHeader("Speed & Throughput", "Live HTTP probe with offline simulation fallback")
+            Spacer(Modifier.height(6.dp))
+            ExpressiveCard(cornerRadius = 32.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(modifier = Modifier.size(182.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(134.dp)
+                                .clip(MaterialShapes.Cookie9Sided.toShape())
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                        )
+                        CircularWavyProgressIndicator(
+                            progress = { if (speed.running || speed.progress > 0f) animProgress else 0f },
+                            modifier = Modifier.size(176.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            stroke = Stroke(width = 14f, cap = StrokeCap.Round),
+                            trackStroke = Stroke(width = 12f, cap = StrokeCap.Round)
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "%.0f".format(
+                                    when {
+                                        speed.running -> speed.currentMbps
+                                        speed.downloadMbps > 0f -> speed.downloadMbps
+                                        else -> state.preferences.speedHistory.firstOrNull()?.downloadMbps ?: 0f
+                                    }
+                                ),
+                                style = MaterialTheme.typography.displayMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text("Mbps", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(speed.phase, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        SpeedStat(
+                            "Download",
+                            NetworkFormatters.formatMbps(
+                                if (speed.downloadMbps > 0f) speed.downloadMbps
+                                else state.preferences.speedHistory.firstOrNull()?.downloadMbps ?: 0f
+                            ),
+                            waveColors.chartDownload
+                        )
+                        SpeedStat(
+                            "Upload",
+                            NetworkFormatters.formatMbps(
+                                if (speed.uploadMbps > 0f) speed.uploadMbps
+                                else state.preferences.speedHistory.firstOrNull()?.uploadMbps ?: 0f
+                            ),
+                            waveColors.chartUpload
+                        )
+                        SpeedStat(
+                            "Ping",
+                            "${"%.1f".format(if (speed.pingMs > 0f) speed.pingMs else state.preferences.speedHistory.firstOrNull()?.pingMs ?: 0f)} ms",
+                            waveColors.chartLatency
+                        )
+                    }
+
+                    if (speed.samples.size >= 2) {
+                        Spacer(Modifier.height(10.dp))
+                        SparklineChart(
+                            values = speed.samples,
+                            lineColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            haptics.pulseWave()
+                            onRunSpeedTest()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = CircleShape
+                    ) {
+                        Icon(if (speed.running) Icons.Rounded.Stop else Icons.Rounded.Speed, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (speed.running) "Stop Test" else "Run Speed Test")
+                    }
+                }
+            }
+        }
+
+        // Speed History list
+        if (state.preferences.speedHistory.isNotEmpty()) {
+            item {
+                ExpressiveCard(cornerRadius = 24.dp) {
+                    Text("Recent Tests", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.preferences.speedHistory.take(4).forEach { r ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        "↓ ${NetworkFormatters.formatMbps(r.downloadMbps)}  ↑ ${NetworkFormatters.formatMbps(r.uploadMbps)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "${dateFmt.format(Date(r.timestampMs))} · ${r.serverLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                                    Text(
+                                        "${"%.0f".format(r.pingMs)} ms",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Continuous Ping / Jitter Monitor & Outage Log
+        item {
+            SectionHeader("Ping & Jitter Monitor", "Detects timeouts & records outage events")
+            Spacer(Modifier.height(6.dp))
+            ExpressiveCard(cornerRadius = 28.dp) {
+                val gateway = state.wifiInfo?.gatewayIp ?: "192.168.1.1"
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("1.1.1.1" to "Cloudflare", "8.8.8.8" to "Google", gateway to "Gateway").forEach { (host, lbl) ->
+                        FilterChip(
+                            selected = state.pingTarget == host,
+                            onClick = { haptics.tap(); onPingTargetChange(host) },
+                            label = { Text(lbl) },
+                            shape = CircleShape
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = state.pingTarget,
+                        onValueChange = onPingTargetChange,
+                        label = { Text("Host / IP") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            haptics.toggle(!state.pingRunning)
+                            onTogglePing()
+                        },
+                        shape = CircleShape
+                    ) {
+                        Icon(if (state.pingRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (state.pingRunning) "Stop" else "Start")
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                PingBarsChart(samples = state.pingSamples)
+                val valid = state.pingSamples.mapNotNull { it.rttMs }
+                val avg = if (valid.isNotEmpty()) valid.average().toFloat() else 0f
+                val jitter = if (valid.size > 1) valid.zipWithNext { a, b -> abs(a - b) }.average().toFloat() else 0f
+                val loss = if (state.pingSamples.isNotEmpty()) {
+                    ((state.pingSamples.size - valid.size).toFloat() / state.pingSamples.size) * 100f
+                } else 0f
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    SpeedStat("Avg RTT", "${"%.1f".format(avg)} ms", MaterialTheme.colorScheme.primary)
+                    SpeedStat("Jitter", "${"%.1f".format(jitter)} ms", waveColors.chartLatency)
+                    SpeedStat("Loss", "${"%.1f".format(loss)}%", if (loss > 0f) waveColors.bad else waveColors.good)
+                }
+
+                if (state.preferences.outageLog.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Outage Log", style = MaterialTheme.typography.labelLarge)
+                        IconButton(onClick = { haptics.tap(); onClearOutages() }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.DeleteOutline, "Clear log", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    state.preferences.outageLog.take(3).forEach { ev ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, null, tint = waveColors.warn, modifier = Modifier.size(16.dp))
+                            Text(
+                                "${ev.target} · ${ev.durationSec}s drop · ${ev.note}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Port Scanner
+        item {
+            SectionHeader("TCP Port Scanner", "Check open services on router or any LAN host")
+            Spacer(Modifier.height(6.dp))
+            ExpressiveCard(cornerRadius = 28.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = state.portScanTarget,
+                        onValueChange = onPortScanTargetChange,
+                        label = { Text("Target IP / Host") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(
+                        onClick = { haptics.pulseWave(); onRunPortScan() },
+                        shape = CircleShape,
+                        enabled = !state.portScanRunning
+                    ) {
+                        Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Scan")
+                    }
+                }
+                if (state.portScanRunning) {
+                    Spacer(Modifier.height(10.dp))
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (state.portScanResults.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    val openPorts = state.portScanResults.filter { it.isOpen }
+                    Text(
+                        "${openPorts.size} open of ${state.portScanResults.size} scanned ports",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.portScanResults.take(10).forEach { pr ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Port ${pr.port} · ${pr.service}", style = MaterialTheme.typography.bodySmall)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (pr.isOpen) waveColors.goodContainer else MaterialTheme.colorScheme.surfaceContainerHighest
+                                ) {
+                                    Text(
+                                        if (pr.isOpen) "OPEN ${pr.latencyMs ?: 1}ms" else "CLOSED",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (pr.isOpen) waveColors.onGoodContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. DNS Lookup
+        item {
+            SectionHeader("DNS Lookup", "Verify resolver speed & IPv4/IPv6 answers")
+            Spacer(Modifier.height(6.dp))
+            ExpressiveCard(cornerRadius = 28.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = state.dnsQuery,
+                        onValueChange = onDnsQueryChange,
+                        label = { Text("Domain") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(
+                        onClick = { haptics.tap(); onRunDnsLookup() },
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Rounded.Dns, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Lookup")
+                    }
+                }
+                if (state.dnsLoading) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                state.dnsResult?.let { dns ->
+                    Spacer(Modifier.height(10.dp))
+                    if (dns.error != null) {
+                        Text(dns.error, style = MaterialTheme.typography.bodySmall, color = waveColors.bad)
+                    } else {
+                        Text(
+                            "${dns.hostname} resolved in ${dns.latencyMs} ms",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = waveColors.good
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        dns.addresses.forEach { ip ->
+                            Text(ip, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Saved Wi-Fi QR Profiles
+        item {
+            SectionHeader("Saved Wi-Fi QR Codes", "Tap to display scannable credentials")
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                state.preferences.savedWifiProfiles.forEach { profile ->
+                    ExpressiveCard(
+                        cornerRadius = 22.dp,
+                        onClick = { onShareProfileQr(profile) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(
+                                    modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                }
+                                Column {
+                                    Text(profile.ssid, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("${profile.security} · Tap for QR code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { haptics.tap(); onShareProfileQr(profile) },
+                                shape = CircleShape
+                            ) {
+                                Text("Show QR")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedStat(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PingBarsChart(samples: List<PingSample>) {
+    val waveColors = LocalWaveColors.current
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    Canvas(modifier = Modifier.fillMaxWidth().height(72.dp)) {
+        if (samples.isEmpty()) return@Canvas
+        val count = 30
+        val gap = 3.dp.toPx()
+        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+        val startOffset = count - samples.size
+        samples.forEachIndexed { i, sample ->
+            val x = (startOffset + i) * (barWidth + gap)
+            val rtt = sample.rttMs
+            if (rtt == null) {
+                drawRoundRect(
+                    color = waveColors.bad,
+                    topLeft = Offset(x, 0f),
+                    size = Size(barWidth, size.height),
+                    cornerRadius = CornerRadius(4f, 4f)
+                )
+            } else {
+                val frac = (rtt / 90f).coerceIn(0.10f, 1f)
+                val barH = frac * size.height
+                val barColor = when {
+                    rtt <= 25f -> waveColors.good
+                    rtt <= 55f -> waveColors.warn
+                    else -> waveColors.bad
+                }
+                drawRoundRect(
+                    color = track,
+                    topLeft = Offset(x, 0f),
+                    size = Size(barWidth, size.height),
+                    cornerRadius = CornerRadius(4f, 4f)
+                )
+                drawRoundRect(
+                    color = barColor,
+                    topLeft = Offset(x, size.height - barH),
+                    size = Size(barWidth, barH),
+                    cornerRadius = CornerRadius(4f, 4f)
+                )
+            }
+        }
+    }
+}

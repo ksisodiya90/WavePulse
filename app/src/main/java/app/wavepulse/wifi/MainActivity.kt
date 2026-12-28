@@ -1,0 +1,295 @@
+package app.wavepulse.wifi
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.wavepulse.wifi.model.AppTab
+import app.wavepulse.wifi.model.ThemeMode
+import app.wavepulse.wifi.ui.WavePulseViewModel
+import app.wavepulse.wifi.ui.components.FloatingNavBar
+import app.wavepulse.wifi.ui.components.FloatingTopBar
+import app.wavepulse.wifi.ui.components.QrShareSheet
+import app.wavepulse.wifi.ui.haptics.LocalWaveHaptics
+import app.wavepulse.wifi.ui.haptics.rememberWaveHaptics
+import app.wavepulse.wifi.ui.screens.ChannelAnalyzerScreen
+import app.wavepulse.wifi.ui.screens.ConfigScreen
+import app.wavepulse.wifi.ui.screens.DevicesScreen
+import app.wavepulse.wifi.ui.screens.PulseDashboardScreen
+import app.wavepulse.wifi.ui.screens.ToolsScreen
+import app.wavepulse.wifi.ui.theme.WavePulseTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            WavePulseRoot()
+        }
+    }
+}
+
+private data class QrSheetData(
+    val ssid: String,
+    val password: String,
+    val security: String,
+    val hidden: Boolean = false
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val haptics = rememberWaveHaptics(state.preferences.hapticIntensity)
+    val snackbarHostState = remember { SnackbarHostState() }
+    var qrSheet by remember { mutableStateOf<QrSheetData?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        vm.onPermissionsChanged()
+    }
+
+    val requestWifiPermissions: () -> Unit = {
+        val perms = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }
+        }
+        permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    LaunchedEffect(state.toastMessage) {
+        val msg = state.toastMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        vm.clearToast()
+    }
+
+    WavePulseTheme(
+        themeMode = state.preferences.themeMode,
+        dynamicColor = state.preferences.dynamicColor
+    ) {
+        CompositionLocalProvider(LocalWaveHaptics provides haptics) {
+            val pulseListState = rememberLazyListState()
+            val devicesListState = rememberLazyListState()
+            val analyzeListState = rememberLazyListState()
+            val toolsListState = rememberLazyListState()
+            val configListState = rememberLazyListState()
+
+            val activeListState = when (state.activeTab) {
+                AppTab.PULSE -> pulseListState
+                AppTab.DEVICES -> devicesListState
+                AppTab.ANALYZE -> analyzeListState
+                AppTab.TOOLS -> toolsListState
+                AppTab.CONFIG -> configListState
+            }
+
+            val isScrolled by remember(activeListState) {
+                derivedStateOf {
+                    activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 16
+                }
+            }
+
+            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = statusTop + 82.dp,
+                bottom = navBottom + 104.dp
+            )
+
+            val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                AnimatedContent(
+                    targetState = state.activeTab,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tabEffectsSpec) togetherWith
+                            fadeOut(animationSpec = tabEffectsSpec)
+                    },
+                    label = "tabTransition"
+                ) { tab ->
+                    when (tab) {
+                        AppTab.PULSE -> PulseDashboardScreen(
+                            state = state,
+                            listState = pulseListState,
+                            contentPadding = contentPadding,
+                            onRequestPermissions = requestWifiPermissions,
+                            onRunSpeedTestAndOpen = {
+                                vm.selectTab(AppTab.TOOLS)
+                                vm.runSpeedTest()
+                            },
+                            onOpenQr = {
+                                val cfg = state.routerConfig
+                                qrSheet = QrSheetData(cfg.ssid, cfg.password, cfg.security, cfg.hiddenSsid)
+                            },
+                            onNavigateTab = vm::selectTab,
+                            onScanLan = vm::runLanDiscovery
+                        )
+                        AppTab.DEVICES -> DevicesScreen(
+                            state = state,
+                            listState = devicesListState,
+                            contentPadding = contentPadding,
+                            onScanLan = vm::runLanDiscovery,
+                            onAddDevice = vm::addDevice,
+                            onRemoveDevice = vm::removeDevice,
+                            onToggleBlocked = vm::toggleDeviceBlocked,
+                            onSetBandwidthLimit = vm::setBandwidthLimit,
+                            onPauseDevice = vm::pauseDevice,
+                            onRenameDevice = vm::renameDevice,
+                            onWakeDevice = vm::wakeDevice,
+                            onPortScanDevice = { ip ->
+                                vm.selectTab(AppTab.TOOLS)
+                                vm.runPortScan(ip)
+                            }
+                        )
+                        AppTab.ANALYZE -> ChannelAnalyzerScreen(
+                            state = state,
+                            listState = analyzeListState,
+                            contentPadding = contentPadding,
+                            onApplyRecommendedChannel = vm::applyRecommendedChannel
+                        )
+                        AppTab.TOOLS -> ToolsScreen(
+                            state = state,
+                            listState = toolsListState,
+                            contentPadding = contentPadding,
+                            onRunSpeedTest = vm::runSpeedTest,
+                            onPingTargetChange = vm::setPingTarget,
+                            onTogglePing = vm::togglePingMonitor,
+                            onClearOutages = vm::clearOutageLog,
+                            onPortScanTargetChange = vm::setPortScanTarget,
+                            onRunPortScan = { vm.runPortScan() },
+                            onDnsQueryChange = vm::setDnsQuery,
+                            onRunDnsLookup = vm::runDnsLookup,
+                            onShareProfileQr = { profile ->
+                                qrSheet = QrSheetData(profile.ssid, profile.password, profile.security, profile.hidden)
+                            }
+                        )
+                        AppTab.CONFIG -> ConfigScreen(
+                            state = state,
+                            listState = configListState,
+                            contentPadding = contentPadding,
+                            onApplyWifiConfig = vm::applyRouterConfig,
+                            onRebootRouter = vm::rebootRouter,
+                            onSaveRouterProfile = vm::saveRouterProfile,
+                            onShareGuestQr = { ssid, pass ->
+                                qrSheet = QrSheetData(ssid, pass, "WPA2")
+                            },
+                            onToggleSchedule = vm::toggleSchedule,
+                            onAddSchedule = vm::addSchedule,
+                            onDeleteSchedule = vm::deleteSchedule,
+                            onThemeModeChange = vm::updateThemeMode,
+                            onDynamicColorChange = vm::updateDynamicColor,
+                            onHapticIntensityChange = vm::updateHapticIntensity
+                        )
+                    }
+                }
+
+                // Floating Top Bar
+                FloatingTopBar(
+                    ssid = state.wifiInfo?.ssid ?: "WavePulse",
+                    subtitle = state.wifiInfo?.let { "${it.band.label} · Ch ${it.channel} · ${it.rssiDbm} dBm" }
+                        ?: "Checking Wi-Fi…",
+                    badge = state.dataSourceBadge,
+                    isScanning = state.isScanning,
+                    scrolled = isScrolled,
+                    themeMode = state.preferences.themeMode,
+                    onBadgeClick = { vm.selectTab(AppTab.CONFIG) },
+                    onRefreshClick = { vm.refreshAll(userInitiated = true) },
+                    onToggleTheme = {
+                        val next = when (state.preferences.themeMode) {
+                            ThemeMode.SYSTEM -> ThemeMode.LIGHT
+                            ThemeMode.LIGHT -> ThemeMode.DARK
+                            ThemeMode.DARK -> ThemeMode.AMOLED
+                            ThemeMode.AMOLED -> ThemeMode.SYSTEM
+                        }
+                        vm.updateThemeMode(next)
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+
+                // Floating Snackbar perched cleanly above Floating Nav Bar
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = navBottom + 88.dp, start = 20.dp, end = 20.dp)
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = MaterialTheme.colorScheme.inverseSurface,
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                    )
+                }
+
+                // Floating Navigation Bar
+                FloatingNavBar(
+                    activeTab = state.activeTab,
+                    deviceCount = state.devices.count { !it.isBlocked },
+                    onTabSelected = vm::selectTab,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+
+                qrSheet?.let { qr ->
+                    QrShareSheet(
+                        ssid = qr.ssid,
+                        password = qr.password,
+                        security = qr.security,
+                        hidden = qr.hidden,
+                        onDismiss = { qrSheet = null },
+                        onCopied = { msg ->
+                            qrSheet = null
+                            vm.showExternalMessage(msg)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
