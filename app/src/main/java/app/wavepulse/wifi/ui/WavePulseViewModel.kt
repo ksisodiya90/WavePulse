@@ -232,10 +232,9 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
             )
         } else lastDiscoveredLan
 
-        val routerClients = if (adapter.isConfigured) {
-            (adapter.fetchClients() as? AdapterResult.Success)?.data.orEmpty()
-        } else emptyList()
-        val routerOnline = adapter.isConfigured && routerClients.isNotEmpty()
+        val routerClientsResult = if (adapter.isConfigured) adapter.fetchClients() else null
+        val routerClients = (routerClientsResult as? AdapterResult.Success)?.data.orEmpty()
+        val routerOnline = adapter.isConfigured && routerClientsResult is AdapterResult.Success
 
         val mergedDevices = mergeInventoryMeta(
             mergeDevices(routerClients, baseLan, currentState.preferences.customNicknames),
@@ -350,7 +349,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     )
             } else {
                 routerOk = false
-                routerStatusMsg = "Local-first mode — connect OpenWrt or REST API for gateway writes"
+                routerStatusMsg = "Local-first mode — log in to JioFiber, OpenWrt, or REST API"
                 routerConfig = _uiState.value.routerConfig.copy(
                     ssid = wifiInfo?.ssid?.takeUnless { wifiInfo.ssidRedacted }.orEmpty(),
                     security = wifiInfo?.security.orEmpty()
@@ -1001,23 +1000,55 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun saveRouterProfile(profile: RouterProfile) {
         viewModelScope.launch {
-            repo.prefs.update { it.copy(routerProfile = profile) }
-            val adapter = repo.adapterFor(profile)
-            if (!adapter.isConfigured) {
-                showToast("Local-first mode — no router API linked")
-            } else {
-                when (val res = adapter.testConnection()) {
-                    is AdapterResult.Success -> {
-                        appendConsoleLog("RTR", res.data)
-                        _uiState.update { it.copy(activeRouterSection = RouterHubSection.DEVICES, toastMessage = res.data) }
+            val previousProfile = _uiState.value.preferences.routerProfile
+            if (profile.mode == RouterAdapterMode.NONE) {
+                repo.prefs.update { it.copy(routerProfile = RouterProfile()) }
+                repo.adapterFor(RouterProfile())
+                _uiState.update { it.copy(routerConnected = false, routerLoginInProgress = false, toastMessage = "Local-first mode — no router API linked") }
+                return@launch
+            }
+            _uiState.update { it.copy(routerLoginInProgress = true, routerStatusMessage = "Logging in to ${profile.mode.label}…") }
+            val candidate = repo.adapterFor(profile)
+            if (!candidate.isConfigured) {
+                repo.adapterFor(previousProfile)
+                _uiState.update {
+                    it.copy(
+                        routerLoginInProgress = false,
+                        routerStatusMessage = "Enter router IP and password to log in",
+                        toastMessage = "Enter router IP and password to log in"
+                    )
+                }
+                return@launch
+            }
+            when (val res = candidate.testConnection()) {
+                is AdapterResult.Success -> {
+                    repo.prefs.update { it.copy(routerProfile = profile) }
+                    appendConsoleLog("RTR", res.data)
+                    _uiState.update {
+                        it.copy(
+                            routerConnected = true,
+                            routerLoginInProgress = false,
+                            routerStatusMessage = res.data,
+                            activeRouterSection = RouterHubSection.DEVICES,
+                            toastMessage = res.data
+                        )
                     }
-                    is AdapterResult.Failure -> {
-                        appendConsoleLog("RTR", "Login failed: ${res.reason.take(60)}")
-                        showToast(res.reason)
+                    refreshAll(userInitiated = false)
+                }
+                is AdapterResult.Failure -> {
+                    // Revert active adapter so polling doesn't hammer the router with rejected credentials.
+                    repo.adapterFor(previousProfile)
+                    appendConsoleLog("RTR", "Login failed: ${res.reason.take(60)}")
+                    _uiState.update {
+                        it.copy(
+                            routerConnected = false,
+                            routerLoginInProgress = false,
+                            routerStatusMessage = res.reason,
+                            toastMessage = res.reason
+                        )
                     }
                 }
             }
-            refreshAll(userInitiated = false)
         }
     }
 

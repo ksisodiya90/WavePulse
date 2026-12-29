@@ -2,7 +2,6 @@ package app.wavepulse.wifi
 
 import app.wavepulse.wifi.domain.RouterLoginGuide
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,7 +23,7 @@ class RouterLoginGuideTest {
         assertTrue(hint.brandName.contains("Jio", ignoreCase = true))
         assertEquals("http://192.168.29.1", hint.adminUrl)
         assertEquals("admin", hint.commonUsername)
-        assertFalse(hint.supportsDirectApi)
+        assertTrue(hint.supportsDirectApi)
     }
 
     @Test

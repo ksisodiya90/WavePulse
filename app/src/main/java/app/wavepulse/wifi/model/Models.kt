@@ -55,7 +55,8 @@ enum class UiStyle(val label: String, val desc: String) {
 @Serializable
 enum class RouterAdapterMode(val label: String, val badge: String) {
     NONE("Not Connected", "LOCAL"),
-    OPENWRT("OpenWrt Router", "OPENWRT"),
+    JIOFIBER("JioFiber", "JIO"),
+    OPENWRT("OpenWrt", "OPENWRT"),
     CUSTOM_REST("Custom API", "API")
 }
 
@@ -531,6 +532,7 @@ data class WavePulseUiState(
     val routerConfig: RouterWifiConfig = RouterWifiConfig(),
     val routerStatusMessage: String? = null,
     val routerConnected: Boolean = false,
+    val routerLoginInProgress: Boolean = false,
     val isScanning: Boolean = false,
     val scanProgressLabel: String = "",
     val localThroughput: LocalThroughputState = LocalThroughputState(),

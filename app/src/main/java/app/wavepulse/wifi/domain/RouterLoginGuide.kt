@@ -63,16 +63,16 @@ object RouterLoginGuide {
                 brandName = "JioFiber / JioAirFiber",
                 adminUrl = cleanIp?.let { "http://$it" } ?: "http://192.168.29.1",
                 commonUsername = "admin",
-                commonPasswordHint = "Often Jiocentrum (check router sticker or MyJio app)",
-                supportsDirectApi = false,
-                suggestedApiModeLabel = "In-App Admin Portal (Built-in Browser)",
+                commonPasswordHint = "Check your router sticker (older units: Jiocentrum)",
+                supportsDirectApi = true,
+                suggestedApiModeLabel = "Direct JioFiber Login (Devices, Wi-Fi Name/Password, Rename, Reboot)",
                 steps = listOf(
-                    "Make sure you are connected to your JioFiber Wi-Fi (not mobile data).",
-                    "Tap Open Admin Portal below to load ${cleanIp?.let { "http://$it" } ?: "http://192.168.29.1"} right inside WavePulse.",
-                    "Sign in with username admin and your router password (default on many units is Jiocentrum if unchanged).",
-                    "From the portal, open Wireless / Network to rename Wi-Fi, toggle Guest Wi-Fi, or view/block connected devices."
+                    "Stay connected to your JioFiber Wi-Fi (not mobile data).",
+                    "Enter your router username (admin) and password in Direct Login above — WavePulse talks directly to your router on the local LAN.",
+                    "Manage live devices, rename devices, change Wi-Fi name/password, and reboot natively inside WavePulse.",
+                    "For MAC Filter, speed profiles, or channels that Jio's local API locks, use the quick shortcut buttons to jump straight to that exact page."
                 ),
-                note = "If the sticker password doesn't work, reset/check it from the MyJio app under Fiber → Wi-Fi Settings."
+                note = "Credentials stay encrypted on your phone via Android Keystore and are never sent to any cloud server."
             )
             "airtel" in hay || "nokia" in hay || "huawei" in hay || "zte" in hay -> RouterLoginHint(
                 brandName = when {

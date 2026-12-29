@@ -9,6 +9,7 @@ class RouterAdapterFactory {
 
     fun create(profile: RouterProfile): RouterAdapter = when (profile.mode) {
         RouterAdapterMode.NONE -> unlinkedAdapter
+        RouterAdapterMode.JIOFIBER -> JioFiberRouterAdapter(profile)
         RouterAdapterMode.OPENWRT -> OpenWrtRouterAdapter(profile)
         RouterAdapterMode.CUSTOM_REST -> GenericRestRouterAdapter(profile)
     }

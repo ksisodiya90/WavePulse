@@ -44,6 +44,10 @@ interface RouterAdapter {
     suspend fun updateWifiConfig(config: RouterWifiConfig): AdapterResult<RouterWifiConfig>
     suspend fun setGuestWifiEnabled(enabled: Boolean): AdapterResult<Unit>
     suspend fun rebootRouter(): AdapterResult<Unit>
+    suspend fun renameDevice(mac: String, nickname: String): AdapterResult<Unit> =
+        AdapterResult.Failure("Device renaming on the router is not supported by this adapter")
+    suspend fun setMeshEnabled(enabled: Boolean): AdapterResult<Unit> =
+        AdapterResult.Failure("Mesh toggle is not supported by this adapter")
 }
 
 /**
@@ -405,7 +409,7 @@ class OpenWrtRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
     }
 }
 
-private fun readBounded(stream: InputStream, maxBytes: Int = 512 * 1024): String {
+internal fun readBounded(stream: InputStream, maxBytes: Int = 512 * 1024): String {
     val buffer = ByteArray(4096)
     val out = ByteArrayOutputStream()
     stream.use { input ->

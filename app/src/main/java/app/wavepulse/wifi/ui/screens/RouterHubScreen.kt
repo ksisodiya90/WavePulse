@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.QrCode2
@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -179,13 +180,29 @@ fun RouterHubScreen(
         RouterLoginGuide.build(wifi?.gatewayIp, wifi?.gatewayBanner, wifi?.bssid)
     }
 
-    var showPortal by remember { mutableStateOf(false) }
-    var draftProfile by remember { mutableStateOf(state.preferences.routerProfile) }
+    val isJioDetected = remember(loginHint.brandName, wifi?.gatewayIp) {
+        loginHint.brandName.contains("Jio", ignoreCase = true) || wifi?.gatewayIp == "192.168.29.1"
+    }
+    val isJioMode = state.preferences.routerProfile.mode == RouterAdapterMode.JIOFIBER || isJioDetected
+
+    var portalUrl by remember { mutableStateOf<String?>(null) }
+    var draftProfile by remember {
+        mutableStateOf(
+            state.preferences.routerProfile.let { saved ->
+                if (saved.mode == RouterAdapterMode.NONE && isJioDetected) {
+                    saved.copy(
+                        mode = RouterAdapterMode.JIOFIBER,
+                        host = saved.host.ifBlank { wifi?.gatewayIp ?: "192.168.29.1" },
+                        username = "admin"
+                    )
+                } else saved
+            }
+        )
+    }
     var draftConfig by remember { mutableStateOf(state.routerConfig) }
-    var showApiForm by remember { mutableStateOf(state.preferences.routerProfile.mode != RouterAdapterMode.NONE) }
     var showApiPassword by remember { mutableStateOf(false) }
-    var showSteps by remember { mutableStateOf(!state.routerConnected) }
-    var showWhyPortal by remember { mutableStateOf(false) }
+    var showSteps by remember { mutableStateOf(false) }
+    var showJioShortcuts by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
     var deviceFilter by remember { mutableStateOf(RouterDeviceFilter.ALL) }
@@ -201,12 +218,23 @@ fun RouterHubScreen(
     var txDetent by remember { mutableIntStateOf(draftConfig.txPowerPercent / 10) }
 
     LaunchedEffect(state.preferences.routerProfile) {
-        draftProfile = state.preferences.routerProfile
-        if (draftProfile.mode != RouterAdapterMode.NONE) showApiForm = true
+        val saved = state.preferences.routerProfile
+        if (saved.mode != RouterAdapterMode.NONE) {
+            draftProfile = saved
+        }
     }
-    LaunchedEffect(wifi?.gatewayIp) {
-        if (draftProfile.host.isBlank() && !wifi?.gatewayIp.isNullOrBlank() && NetworkFormatters.isValidIpv4(wifi!!.gatewayIp)) {
-            draftProfile = draftProfile.copy(host = wifi.gatewayIp)
+    LaunchedEffect(wifi?.gatewayIp, isJioDetected) {
+        if (state.preferences.routerProfile.mode == RouterAdapterMode.NONE) {
+            val gw = wifi?.gatewayIp?.takeIf { NetworkFormatters.isValidIpv4(it) }
+            if (isJioDetected) {
+                draftProfile = draftProfile.copy(
+                    mode = RouterAdapterMode.JIOFIBER,
+                    host = draftProfile.host.ifBlank { gw ?: "192.168.29.1" },
+                    username = draftProfile.username.takeUnless { it.isBlank() || it == "root" } ?: "admin"
+                )
+            } else if (draftProfile.host.isBlank() && gw != null) {
+                draftProfile = draftProfile.copy(host = gw)
+            }
         }
     }
     LaunchedEffect(state.routerConfig) { draftConfig = state.routerConfig }
@@ -359,7 +387,7 @@ fun RouterHubScreen(
                         }
                     }
                 } else {
-                    // Main Router Login Card (URL + In-App Admin Portal)
+                    // Direct Native Router Login Card (JioFiber / OpenWrt / Custom API)
                     item {
                         ExpressiveCard(cornerRadius = 26.dp) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -368,168 +396,36 @@ fun RouterHubScreen(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(if (style.useMono) RoundedCornerShape(4.dp) else CircleShape)
-                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                            .background(
+                                                if (state.routerConnected) waveColors.good.copy(alpha = 0.16f)
+                                                else MaterialTheme.colorScheme.primaryContainer
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.Router, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                        Icon(
+                                            if (state.routerConnected) Icons.Rounded.CheckCircle else Icons.Rounded.Router,
+                                            null,
+                                            tint = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(loginHint.brandName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                         Text(
-                                            text = if (state.routerConnected) "Direct API connected" else loginHint.suggestedApiModeLabel,
+                                            if (state.routerConnected) "${state.preferences.routerProfile.mode.label} Connected"
+                                            else loginHint.brandName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = when {
+                                                state.routerConnected -> state.routerStatusMessage ?: "Controls synced directly inside WavePulse"
+                                                state.routerLoginInProgress -> "Signing in to router…"
+                                                else -> "Sign in here with your router username & password"
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                }
-
-                                // Admin URL Row
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Language, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Router Login URL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(loginHint.adminUrl, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        }
-                                        IconButton(onClick = {
-                                            haptics.tap()
-                                            copyPlain(context, "Router URL", loginHint.adminUrl)
-                                            onShowMessage("Copied ${loginHint.adminUrl}")
-                                        }) { Icon(Icons.Rounded.ContentCopy, "Copy URL", modifier = Modifier.size(18.dp)) }
-                                    }
-                                }
-
-                                // User ID & Password Hint Row
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.Key, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text("Common User ID", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(loginHint.commonUsername, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                            }
-                                            val cleanUser = loginHint.commonUsername.substringBefore(" ").trim()
-                                            if (cleanUser.isNotBlank() && !cleanUser.startsWith("(")) {
-                                                IconButton(onClick = {
-                                                    haptics.tap()
-                                                    copyPlain(context, "User ID", cleanUser)
-                                                    onShowMessage("Copied user ID: $cleanUser")
-                                                }) { Icon(Icons.Rounded.ContentCopy, "Copy User ID", modifier = Modifier.size(18.dp)) }
-                                            }
-                                        }
-                                        Row(verticalAlignment = Alignment.Top) {
-                                            Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp).padding(top = 2.dp))
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(
-                                                "Password: ${loginHint.commonPasswordHint}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Primary Login CTA: Opens router admin page RIGHT INSIDE WavePulse
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        onClick = { haptics.pulseWave(); showPortal = true },
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                        shape = CircleShape
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Log In to Router", fontWeight = FontWeight.Bold)
-                                    }
-                                    FilledTonalButton(
-                                        onClick = {
-                                            haptics.tap()
-                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(loginHint.adminUrl))) }
-                                        },
-                                        modifier = Modifier.height(48.dp),
-                                        shape = CircleShape
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open in browser", modifier = Modifier.size(18.dp))
-                                    }
-                                }
-
-                                // Quick How-To Steps (collapsible)
-                                TextButton(
-                                    onClick = { haptics.tap(); showSteps = !showSteps },
-                                    modifier = Modifier.align(Alignment.Start)
-                                ) {
-                                    Icon(if (showSteps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (showSteps) "Hide Login Steps" else "How to Log In (Steps)")
-                                }
-                                AnimatedVisibility(visible = showSteps) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        loginHint.steps.forEachIndexed { idx, step ->
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                                    modifier = Modifier.size(22.dp)
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Text("${idx + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                                    }
-                                                }
-                                                Text(step, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                            }
-                                        }
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(loginHint.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Direct App API Login (OpenWrt / Custom REST — unlocks native controls inside Devices/Wi-Fi/Guest)
-                    item {
-                        ExpressiveCard(cornerRadius = 26.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().clickable { haptics.tap(); showApiForm = !showApiForm },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            if (state.routerConnected) "Direct App Control Active" else "Direct API Login (Optional)",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            if (state.routerConnected) "Block, limit, edit Wi-Fi & guest right inside this tab"
-                                            else "For OpenWrt routers or a local REST bridge",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Icon(
-                                        if (state.routerConnected) Icons.Rounded.CheckCircle
-                                        else if (showApiForm) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        null,
-                                        tint = if (state.routerConnected) waveColors.good else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
 
                                 if (state.routerConnected) {
@@ -544,88 +440,274 @@ fun RouterHubScreen(
                                             modifier = Modifier.weight(1f),
                                             shape = CircleShape
                                         ) { Text("Wi-Fi") }
+                                        FilledTonalButton(
+                                            onClick = { haptics.navSelect(); onSelectSection(RouterHubSection.GUEST) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = CircleShape
+                                        ) { Text("Power") }
                                         OutlinedButton(
                                             onClick = { haptics.tap(); onDisconnectRouter() },
-                                            shape = CircleShape
-                                        ) { Icon(Icons.Rounded.Logout, "Log out", modifier = Modifier.size(16.dp)) }
+                                            shape = CircleShape,
+                                            contentPadding = PaddingValues(horizontal = 12.dp)
+                                        ) { Icon(Icons.AutoMirrored.Rounded.Logout, "Log out", modifier = Modifier.size(16.dp)) }
                                     }
+                                    if (isJioMode) {
+                                        Text(
+                                            "Native: live devices, rename, Wi-Fi name/password & reboot. MAC Filter / speed caps open directly via shortcuts below.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    // Router Brand Selector (Direct Native Login)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(RouterAdapterMode.JIOFIBER, RouterAdapterMode.OPENWRT, RouterAdapterMode.CUSTOM_REST).forEach { mode ->
+                                            val selected = draftProfile.mode == mode ||
+                                                (draftProfile.mode == RouterAdapterMode.NONE && mode == if (isJioDetected) RouterAdapterMode.JIOFIBER else RouterAdapterMode.OPENWRT)
+                                            FilterChip(
+                                                selected = selected,
+                                                onClick = {
+                                                    haptics.navSelect()
+                                                    val nextUser = when (mode) {
+                                                        RouterAdapterMode.JIOFIBER -> if (draftProfile.username.isBlank() || draftProfile.username == "root") "admin" else draftProfile.username
+                                                        RouterAdapterMode.OPENWRT -> if (draftProfile.username.isBlank() || draftProfile.username == "admin") "root" else draftProfile.username
+                                                        else -> draftProfile.username
+                                                    }
+                                                    val nextHost = draftProfile.host.ifBlank {
+                                                        if (mode == RouterAdapterMode.JIOFIBER) wifi.gatewayIp.ifBlank { "192.168.29.1" }
+                                                        else wifi.gatewayIp
+                                                    }
+                                                    draftProfile = draftProfile.copy(mode = mode, username = nextUser, host = nextHost)
+                                                },
+                                                label = { Text(mode.label) },
+                                                shape = CircleShape
+                                            )
+                                        }
+                                    }
+
+                                    val effectiveMode = if (draftProfile.mode == RouterAdapterMode.NONE) {
+                                        if (isJioDetected) RouterAdapterMode.JIOFIBER else RouterAdapterMode.OPENWRT
+                                    } else draftProfile.mode
+
+                                    if (effectiveMode == RouterAdapterMode.CUSTOM_REST) {
+                                        OutlinedTextField(
+                                            value = draftProfile.customBaseUrl,
+                                            onValueChange = { draftProfile = draftProfile.copy(mode = effectiveMode, customBaseUrl = it) },
+                                            label = { Text("Local API URL") },
+                                            placeholder = { Text("http://${wifi.gatewayIp}:8080/api") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        OutlinedTextField(
+                                            value = draftProfile.apiToken,
+                                            onValueChange = { draftProfile = draftProfile.copy(mode = effectiveMode, apiToken = it) },
+                                            label = { Text("Token (Optional)") },
+                                            singleLine = true,
+                                            visualTransformation = if (showApiPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = {
+                                                IconButton(onClick = { showApiPassword = !showApiPassword }) {
+                                                    Icon(if (showApiPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    } else {
+                                        OutlinedTextField(
+                                            value = draftProfile.host,
+                                            onValueChange = { draftProfile = draftProfile.copy(mode = effectiveMode, host = it) },
+                                            label = { Text("Router IP") },
+                                            placeholder = { Text(if (effectiveMode == RouterAdapterMode.JIOFIBER) "192.168.29.1" else wifi.gatewayIp) },
+                                            leadingIcon = { Icon(Icons.Rounded.Language, null, modifier = Modifier.size(18.dp)) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        OutlinedTextField(
+                                            value = draftProfile.username,
+                                            onValueChange = { draftProfile = draftProfile.copy(mode = effectiveMode, username = it) },
+                                            label = { Text("Username") },
+                                            placeholder = { Text(if (effectiveMode == RouterAdapterMode.JIOFIBER) "admin" else "root") },
+                                            leadingIcon = { Icon(Icons.Rounded.Key, null, modifier = Modifier.size(18.dp)) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        OutlinedTextField(
+                                            value = draftProfile.apiToken,
+                                            onValueChange = { draftProfile = draftProfile.copy(mode = effectiveMode, apiToken = it) },
+                                            label = { Text("Password") },
+                                            placeholder = {
+                                                Text(
+                                                    if (effectiveMode == RouterAdapterMode.JIOFIBER) "Router sticker password (or Jiocentrum)"
+                                                    else "Router admin password"
+                                                )
+                                            },
+                                            leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
+                                            singleLine = true,
+                                            visualTransformation = if (showApiPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = {
+                                                IconButton(onClick = { showApiPassword = !showApiPassword }) {
+                                                    Icon(if (showApiPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    // Show exact error/feedback right under the inputs
+                                    state.routerStatusMessage?.takeIf { !it.startsWith("Local-first") && !state.routerConnected }?.let { msg ->
+                                        Text(
+                                            text = msg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (state.routerLoginInProgress) MaterialTheme.colorScheme.primary else waveColors.bad
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            haptics.pulseWave()
+                                            val target = draftProfile.copy(
+                                                mode = effectiveMode,
+                                                host = draftProfile.host.trim().ifBlank { wifi.gatewayIp.ifBlank { "192.168.29.1" } },
+                                                username = draftProfile.username.trim().ifBlank {
+                                                    if (effectiveMode == RouterAdapterMode.JIOFIBER) "admin" else "root"
+                                                }
+                                            )
+                                            onSaveRouterProfile(target)
+                                        },
+                                        enabled = !state.routerLoginInProgress,
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        shape = CircleShape
+                                    ) {
+                                        if (state.routerLoginInProgress) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Signing In…", fontWeight = FontWeight.Bold)
+                                        } else {
+                                            Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Log In & Sync Settings", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Text(
+                                        "Password stays encrypted on this phone (Android Keystore) and only talks to your local router.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Secondary: Built-In Router Web Page & Direct JioFiber Page Shortcuts
+                    item {
+                        ExpressiveCard(cornerRadius = 22.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { haptics.tap(); portalUrl = loginHint.adminUrl },
+                                        modifier = Modifier.weight(1f),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.Language, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Open Router Page")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            copyPlain(context, "Router URL", loginHint.adminUrl)
+                                            onShowMessage("Copied ${loginHint.adminUrl}")
+                                        },
+                                        shape = CircleShape,
+                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                    ) { Icon(Icons.Rounded.ContentCopy, "Copy URL", modifier = Modifier.size(16.dp)) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(loginHint.adminUrl))) }
+                                        },
+                                        shape = CircleShape,
+                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                    ) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Browser", modifier = Modifier.size(16.dp)) }
                                 }
 
-                                AnimatedVisibility(visible = showApiForm && !state.routerConnected) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            listOf(RouterAdapterMode.OPENWRT, RouterAdapterMode.CUSTOM_REST).forEach { mode ->
+                                if (isJioMode) {
+                                    val base = loginHint.adminUrl.trimEnd('/')
+                                    TextButton(
+                                        onClick = { haptics.tap(); showJioShortcuts = !showJioShortcuts },
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Icon(if (showJioShortcuts) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (showJioShortcuts) "Hide JioFiber Shortcuts" else "JioFiber Extra Pages (MAC Filter, Speed Caps, Channels)")
+                                    }
+                                    AnimatedVisibility(visible = showJioShortcuts) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(
+                                                "MAC Filter / Block" to "accessPoints.html",
+                                                "Speed Profiles" to "bandwidthProfiles.html",
+                                                "2.4 GHz Radio" to "radioBasicConfig24GHz.html",
+                                                "5 GHz Radio" to "radioBasicConfig5GHz.html",
+                                                "LAN Clients" to "lanDhcpLeasedClients.html"
+                                            ).forEach { (label, page) ->
                                                 FilterChip(
-                                                    selected = draftProfile.mode == mode,
-                                                    onClick = { haptics.navSelect(); draftProfile = draftProfile.copy(mode = mode) },
-                                                    label = { Text(mode.label) },
+                                                    selected = false,
+                                                    onClick = { haptics.tap(); portalUrl = "$base/platform.cgi?page=$page" },
+                                                    label = { Text(label) },
                                                     shape = CircleShape
                                                 )
                                             }
                                         }
-                                        if (draftProfile.mode == RouterAdapterMode.OPENWRT) {
-                                            OutlinedTextField(
-                                                value = draftProfile.host,
-                                                onValueChange = { draftProfile = draftProfile.copy(host = it) },
-                                                label = { Text("Router IP") },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                            OutlinedTextField(
-                                                value = draftProfile.username,
-                                                onValueChange = { draftProfile = draftProfile.copy(username = it) },
-                                                label = { Text("User ID") },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                            OutlinedTextField(
-                                                value = draftProfile.apiToken,
-                                                onValueChange = { draftProfile = draftProfile.copy(apiToken = it) },
-                                                label = { Text("Router Password") },
-                                                singleLine = true,
-                                                visualTransformation = if (showApiPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                                trailingIcon = {
-                                                    IconButton(onClick = { showApiPassword = !showApiPassword }) {
-                                                        Icon(if (showApiPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+                                    }
+                                }
+
+                                // Quick How-To Steps (collapsible)
+                                TextButton(
+                                    onClick = { haptics.tap(); showSteps = !showSteps },
+                                    contentPadding = PaddingValues(0.dp)
+                                ) {
+                                    Icon(if (showSteps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (showSteps) "Hide Login Help" else "Login Help (${loginHint.commonUsername})")
+                                }
+                                AnimatedVisibility(visible = showSteps) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            "URL: ${loginHint.adminUrl}  ·  User: ${loginHint.commonUsername}  ·  ${loginHint.commonPasswordHint}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        loginHint.steps.forEachIndexed { idx, step ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                                    modifier = Modifier.size(20.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text("${idx + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                                     }
-                                                },
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        } else {
-                                            OutlinedTextField(
-                                                value = draftProfile.customBaseUrl,
-                                                onValueChange = { draftProfile = draftProfile.copy(customBaseUrl = it) },
-                                                label = { Text("Local API URL") },
-                                                placeholder = { Text("http://${wifi.gatewayIp}:8080/api") },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                            OutlinedTextField(
-                                                value = draftProfile.apiToken,
-                                                onValueChange = { draftProfile = draftProfile.copy(apiToken = it) },
-                                                label = { Text("Token (Optional)") },
-                                                singleLine = true,
-                                                visualTransformation = PasswordVisualTransformation(),
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-                                        Button(
-                                            onClick = {
-                                                haptics.success()
-                                                val target = if (draftProfile.mode == RouterAdapterMode.NONE) {
-                                                    draftProfile.copy(mode = RouterAdapterMode.OPENWRT, host = draftProfile.host.ifBlank { wifi.gatewayIp })
-                                                } else draftProfile
-                                                onSaveRouterProfile(target)
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = CircleShape
-                                        ) {
-                                            Text("Sign In & Sync Controls")
+                                                }
+                                                Text(step, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }
@@ -633,7 +715,7 @@ fun RouterHubScreen(
                         }
                     }
 
-                    // Compact Phone Wi-Fi Switch + Collapsible Note
+                    // Compact Phone Wi-Fi Switch
                     item {
                         ExpressiveCard(cornerRadius = 22.dp) {
                             Row(
@@ -655,19 +737,6 @@ fun RouterHubScreen(
                                     shape = CircleShape
                                 ) { Text("Manage") }
                             }
-                            TextButton(
-                                onClick = { showWhyPortal = !showWhyPortal },
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text(if (showWhyPortal) "Hide note" else "Why some routers open in the built-in portal", fontSize = 11.5.sp)
-                            }
-                            AnimatedVisibility(visible = showWhyPortal) {
-                                Text(
-                                    "Standard home routers (JioFiber, Airtel, TP-Link, Netgear, D-Link) don't provide a universal control API. The built-in portal lets you sign in and adjust every setting inside WavePulse without leaving the app.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
                     }
                 }
@@ -684,8 +753,15 @@ fun RouterHubScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 if (!state.routerConnected) {
-                                    TextButton(onClick = { haptics.tap(); showPortal = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                        Text("Admin Portal", fontSize = 12.sp)
+                                    TextButton(onClick = { haptics.tap(); portalUrl = loginHint.adminUrl }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                        Text("Router Page", fontSize = 12.sp)
+                                    }
+                                } else if (isJioMode) {
+                                    TextButton(
+                                        onClick = { haptics.tap(); portalUrl = "${loginHint.adminUrl.trimEnd('/')}/platform.cgi?page=accessPoints.html" },
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Text("MAC Filter", fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -771,9 +847,29 @@ fun RouterHubScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("Preview mode — open Portal or link API to apply live", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                                        TextButton(onClick = { haptics.tap(); showPortal = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                        Text("Log in on the Login tab to apply live", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                        TextButton(onClick = { haptics.tap(); portalUrl = loginHint.adminUrl }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                             Text("Portal", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            } else if (isJioMode) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = waveColors.good.copy(alpha = 0.12f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("Wi-Fi Name & Password apply directly to JioFiber", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                        TextButton(
+                                            onClick = { haptics.tap(); portalUrl = "${loginHint.adminUrl.trimEnd('/')}/platform.cgi?page=radioBasicConfig5GHz.html" },
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Text("Channels", fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -947,6 +1043,25 @@ fun RouterHubScreen(
                                     }
                                 )
                             }
+                            if (isJioMode) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("Guest On/Off uses JioFiber Access Points · Restart works directly below", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                        TextButton(
+                                            onClick = { haptics.tap(); portalUrl = "${loginHint.adminUrl.trimEnd('/')}/platform.cgi?page=accessPoints.html" },
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) { Text("Open") }
+                                    }
+                                }
+                            }
 
                             OutlinedTextField(
                                 value = draftConfig.guestSsid,
@@ -1070,13 +1185,13 @@ fun RouterHubScreen(
         }
     }
 
-    // In-App Hardened Router Admin Portal WebView
-    if (showPortal) {
+    // In-App Hardened Router Admin Portal WebView (supports direct JioFiber page shortcuts)
+    portalUrl?.let { targetUrl ->
         RouterWebPortalDialog(
-            initialUrl = loginHint.adminUrl,
+            initialUrl = targetUrl,
             routerBrand = loginHint.brandName,
             suggestedUsername = loginHint.commonUsername,
-            onDismiss = { showPortal = false },
+            onDismiss = { portalUrl = null },
             onCopied = onShowMessage
         )
     }
@@ -1087,6 +1202,7 @@ fun RouterHubScreen(
         RouterDeviceControlSheet(
             device = fresh,
             routerConnected = state.routerConnected,
+            isJioMode = isJioMode,
             onDismiss = { selectedDevice = null },
             onToggleBlocked = { onToggleBlocked(fresh) },
             onSetBandwidthLimit = { d, u -> onSetBandwidthLimit(fresh, d, u) },
@@ -1097,7 +1213,10 @@ fun RouterHubScreen(
                 onUpdateMeta(fresh, name, fresh.notes, trusted, fresh.category, fresh.staticIpNote, fresh.vlanNote, fresh.mac)
             },
             onRemove = { onRemoveDevice(fresh); selectedDevice = null },
-            onOpenPortal = { selectedDevice = null; showPortal = true }
+            onOpenPortal = { pagePath ->
+                selectedDevice = null
+                portalUrl = if (pagePath != null) "${loginHint.adminUrl.trimEnd('/')}/platform.cgi?page=$pagePath" else loginHint.adminUrl
+            }
         )
     }
 
@@ -1128,7 +1247,7 @@ fun RouterHubScreen(
                     }
                     if (!state.routerConnected) {
                         Text(
-                            "Not logged into an OpenWrt/REST API. You can save as a draft, copy the OpenWrt command, or apply inside the Admin Portal.",
+                            "Not logged in yet. Sign in on the Login tab (JioFiber, OpenWrt, or Custom API) to push live changes, or save as a draft.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1136,6 +1255,12 @@ fun RouterHubScreen(
                             copyPlain(context, "OpenWrt UCI", uciTemplate)
                             onShowMessage("Copied OpenWrt command template")
                         }) { Text("Copy OpenWrt Command") }
+                    } else if (isJioMode) {
+                        Text(
+                            "JioFiber direct login updates Wi-Fi Name & Password via SSIDPSKSet. Channel/width/guest flags require the JioFiber Radio / Access Points page.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             },
@@ -1250,6 +1375,7 @@ private fun RouterDeviceRow(device: NetworkDevice, onClick: () -> Unit) {
 private fun RouterDeviceControlSheet(
     device: NetworkDevice,
     routerConnected: Boolean,
+    isJioMode: Boolean,
     onDismiss: () -> Unit,
     onToggleBlocked: () -> Unit,
     onSetBandwidthLimit: (Int?, Int?) -> Unit,
@@ -1258,7 +1384,7 @@ private fun RouterDeviceControlSheet(
     onPortScan: () -> Unit,
     onRenameTrust: (String, Boolean) -> Unit,
     onRemove: () -> Unit,
-    onOpenPortal: () -> Unit
+    onOpenPortal: (String?) -> Unit
 ) {
     val haptics = LocalWaveHaptics.current
     val waveColors = LocalWaveColors.current
@@ -1292,8 +1418,21 @@ private fun RouterDeviceControlSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Block/speed limits need API login or Admin Portal.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onOpenPortal) { Text("Portal") }
+                        Text("Log in on the Login tab or open Router Page to control devices.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { onOpenPortal(null) }) { Text("Portal") }
+                    }
+                }
+            } else if (isJioMode) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "JioFiber syncs device rename directly. Block & speed limits open the exact JioFiber page:",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onOpenPortal("accessPoints.html") }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("MAC Filter") }
+                            TextButton(onClick = { onOpenPortal("bandwidthProfiles.html") }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Speed Profiles") }
+                        }
                     }
                 }
             }
