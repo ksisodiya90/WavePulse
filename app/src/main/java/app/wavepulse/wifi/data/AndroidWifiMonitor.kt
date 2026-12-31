@@ -57,6 +57,9 @@ class AndroidWifiMonitor(private val context: Context) {
         appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
     @Volatile
+    private var latestCallbackNetwork: Network? = null
+
+    @Volatile
     private var latestCallbackWifiInfo: WifiInfo? = null
 
     @Volatile
@@ -64,6 +67,28 @@ class AndroidWifiMonitor(private val context: Context) {
 
     @Volatile
     private var latestCallbackLinks: LinkProperties? = null
+
+    /**
+     * Returns the connected Wi-Fi Network so local router requests stay on the LAN interface
+     * even when mobile data, dual-network acceleration, or Private DNS are enabled.
+     */
+    fun getWifiNetwork(): Network? {
+        val cm = connectivityManager ?: return null
+        val active = cm.activeNetwork
+        if (active != null && cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            return active
+        }
+        val cb = latestCallbackNetwork
+        if (cb != null && cm.getNetworkCapabilities(cb)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            return cb
+        }
+        @Suppress("DEPRECATION")
+        return runCatching {
+            cm.allNetworks.firstOrNull { net ->
+                cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            }
+        }.getOrNull()
+    }
 
     fun checkReadiness(): WifiReadiness {
         val fine = ContextCompat.checkSelfPermission(
@@ -114,11 +139,13 @@ class AndroidWifiMonitor(private val context: Context) {
         val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
                 override fun onAvailable(network: Network) {
+                    latestCallbackNetwork = network
                     latestCallbackLinks = cm.getLinkProperties(network)
                     trySend(Unit)
                 }
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    latestCallbackNetwork = network
                     latestCallbackCaps = caps
                     (caps.transportInfo as? WifiInfo)?.let { latestCallbackWifiInfo = it }
                     latestCallbackLinks = cm.getLinkProperties(network)
@@ -126,11 +153,13 @@ class AndroidWifiMonitor(private val context: Context) {
                 }
 
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    latestCallbackNetwork = network
                     latestCallbackLinks = linkProperties
                     trySend(Unit)
                 }
 
                 override fun onLost(network: Network) {
+                    if (latestCallbackNetwork == network) latestCallbackNetwork = null
                     latestCallbackCaps = null
                     latestCallbackWifiInfo = null
                     latestCallbackLinks = null
@@ -140,22 +169,26 @@ class AndroidWifiMonitor(private val context: Context) {
         } else {
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    latestCallbackNetwork = network
                     latestCallbackLinks = cm.getLinkProperties(network)
                     trySend(Unit)
                 }
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    latestCallbackNetwork = network
                     latestCallbackCaps = caps
                     latestCallbackLinks = cm.getLinkProperties(network)
                     trySend(Unit)
                 }
 
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    latestCallbackNetwork = network
                     latestCallbackLinks = linkProperties
                     trySend(Unit)
                 }
 
                 override fun onLost(network: Network) {
+                    if (latestCallbackNetwork == network) latestCallbackNetwork = null
                     latestCallbackCaps = null
                     latestCallbackLinks = null
                     trySend(Unit)

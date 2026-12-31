@@ -1007,7 +1007,13 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(routerConnected = false, routerLoginInProgress = false, toastMessage = "Local-first mode — no router API linked") }
                 return@launch
             }
-            _uiState.update { it.copy(routerLoginInProgress = true, routerStatusMessage = "Logging in to ${profile.mode.label}…") }
+            _uiState.update {
+                it.copy(
+                    routerLoginInProgress = true,
+                    routerDiagnostic = null,
+                    routerStatusMessage = "Logging in to ${profile.mode.label}…"
+                )
+            }
             val candidate = repo.adapterFor(profile)
             if (!candidate.isConfigured) {
                 repo.adapterFor(previousProfile)
@@ -1028,6 +1034,7 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                         it.copy(
                             routerConnected = true,
                             routerLoginInProgress = false,
+                            routerDiagnostic = null,
                             routerStatusMessage = res.data,
                             activeRouterSection = RouterHubSection.DEVICES,
                             toastMessage = res.data
@@ -1036,6 +1043,11 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     refreshAll(userInitiated = false)
                 }
                 is AdapterResult.Failure -> {
+                    val diag = if (profile.mode == RouterAdapterMode.JIOFIBER &&
+                        !res.reason.contains("Wrong JioFiber", ignoreCase = true)
+                    ) {
+                        runCatching { candidate.diagnoseConnection() }.getOrNull()
+                    } else null
                     // Revert active adapter so polling doesn't hammer the router with rejected credentials.
                     repo.adapterFor(previousProfile)
                     appendConsoleLog("RTR", "Login failed: ${res.reason.take(60)}")
@@ -1043,12 +1055,33 @@ class WavePulseViewModel(application: Application) : AndroidViewModel(applicatio
                         it.copy(
                             routerConnected = false,
                             routerLoginInProgress = false,
+                            routerDiagnostic = diag,
                             routerStatusMessage = res.reason,
                             toastMessage = res.reason
                         )
                     }
                 }
             }
+        }
+    }
+
+    fun diagnoseRouter(host: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(routerDiagnosticLoading = true, routerDiagnostic = null) }
+            val probeAdapter = app.wavepulse.wifi.data.JioFiberRouterAdapter(
+                profile = RouterProfile(mode = RouterAdapterMode.JIOFIBER, host = host),
+                wifiNetworkProvider = { repo.wifiMonitor.getWifiNetwork() }
+            )
+            val report = probeAdapter.diagnoseConnection()
+            val wifi = _uiState.value.wifiInfo
+            val fullReport = buildString {
+                if (wifi != null) {
+                    append("Phone IP: ${wifi.localIp} · Gateway: ${wifi.gatewayIp}\n")
+                }
+                append(report)
+            }
+            appendConsoleLog("RTR", "Diagnostic finished for $host")
+            _uiState.update { it.copy(routerDiagnosticLoading = false, routerDiagnostic = fullReport) }
         }
     }
 

@@ -185,4 +185,23 @@ class JioFiberRouterAdapterTest {
         assertTrue(lanAdapter.setGuestWifiEnabled(false) is AdapterResult.Failure)
         assertTrue(lanAdapter.addAllowedDevice("Test", "11:22:33:44:55:66", DeviceCategory.PHONE, false) is AdapterResult.Failure)
     }
+
+    @Test
+    fun normalizesHostsChecksSubnetAndDescribesNetworkErrors() {
+        assertEquals("192.168.29.1", JioFiberParser.normalizeHost("http://192.168.29.1/"))
+        assertEquals("192.168.31.1", JioFiberParser.normalizeHost("HTTPS://192.168.31.1/platform.cgi?page=index.html"))
+        assertEquals("192.168.1.1", JioFiberParser.normalizeHost(" 192.168.1.1 "))
+
+        assertTrue(JioFiberParser.isSameSubnet24("192.168.29.42", "192.168.29.1"))
+        assertFalse(JioFiberParser.isSameSubnet24("192.168.29.42", "192.168.1.1"))
+
+        assertTrue(JioFiberParser.isStreamDropError(java.io.EOFException("unexpected end")))
+        assertTrue(JioFiberParser.isStreamDropError(java.net.SocketException("reset")))
+        assertFalse(JioFiberParser.isStreamDropError(java.net.SocketTimeoutException("timeout")))
+
+        assertTrue(JioFiberParser.describeNetworkError("192.168.1.1", java.net.SocketTimeoutException()).contains("Timed out"))
+        assertTrue(JioFiberParser.describeNetworkError("192.168.1.1", java.net.ConnectException()).contains("refused"))
+        assertTrue(JioFiberParser.describeNetworkError("192.168.1.1", java.net.UnknownServiceException()).contains("security policy"))
+        assertEquals("Jio Centrum", JioFiberParser.extractHtmlTitle("<html><head><title>Jio Centrum</title></head></html>"))
+    }
 }

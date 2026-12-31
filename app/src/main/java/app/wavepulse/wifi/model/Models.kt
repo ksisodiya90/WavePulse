@@ -533,6 +533,8 @@ data class WavePulseUiState(
     val routerStatusMessage: String? = null,
     val routerConnected: Boolean = false,
     val routerLoginInProgress: Boolean = false,
+    val routerDiagnostic: String? = null,
+    val routerDiagnosticLoading: Boolean = false,
     val isScanning: Boolean = false,
     val scanProgressLabel: String = "",
     val localThroughput: LocalThroughputState = LocalThroughputState(),

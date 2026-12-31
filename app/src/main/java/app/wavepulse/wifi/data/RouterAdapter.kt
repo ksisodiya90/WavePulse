@@ -48,6 +48,7 @@ interface RouterAdapter {
         AdapterResult.Failure("Device renaming on the router is not supported by this adapter")
     suspend fun setMeshEnabled(enabled: Boolean): AdapterResult<Unit> =
         AdapterResult.Failure("Mesh toggle is not supported by this adapter")
+    suspend fun diagnoseConnection(): String = "Diagnostics not supported for this adapter"
 }
 
 /**

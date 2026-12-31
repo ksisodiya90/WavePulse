@@ -380,6 +380,7 @@ private fun WavePulseRoot(vm: WavePulseViewModel = viewModel()) {
                             onSelectSection = vm::selectRouterSection,
                             onSaveRouterProfile = vm::saveRouterProfile,
                             onDisconnectRouter = vm::disconnectRouter,
+                            onDiagnoseRouter = vm::diagnoseRouter,
                             onScanLan = vm::runLanDiscovery,
                             onAddDevice = vm::addDevice,
                             onRemoveDevice = vm::removeDevice,

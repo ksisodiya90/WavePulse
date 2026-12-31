@@ -1,5 +1,6 @@
 package app.wavepulse.wifi.data
 
+import android.net.Network
 import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.model.DeviceCategory
 import app.wavepulse.wifi.model.NetworkDevice
@@ -19,10 +20,19 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.io.OutputStreamWriter
+import java.io.EOFException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
+import java.net.ProtocolException
+import java.net.Socket
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownServiceException
+import javax.net.ssl.SSLException
 
 internal data class JioApSlot(
     val apIndex: String,
@@ -61,6 +71,39 @@ internal object JioFiberParser {
     private val rowRegex = Regex("""<tr[^>]*class=["'][^"']*gradeA[^"']*["'][^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val cellRegex = Regex("""<td[^>]*>(.*?)</td>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val tagRegex = Regex("""<[^>]+>""")
+    private val titleRegex = Regex("""<title[^>]*>([^<]{1,80})</title>""", RegexOption.IGNORE_CASE)
+
+    /** Strips accidental http(s):// prefix, paths, and whitespace from pasted router URLs. */
+    fun normalizeHost(raw: String): String {
+        val trimmed = raw.trim()
+        val noScheme = trimmed
+            .removePrefix("http://").removePrefix("HTTP://")
+            .removePrefix("https://").removePrefix("HTTPS://")
+        return noScheme.substringBefore("/").substringBefore("?").substringBefore("#").trim()
+    }
+
+    fun isSameSubnet24(ipA: String?, ipB: String?): Boolean {
+        val a = NetworkFormatters.subnetPrefix(ipA.orEmpty()) ?: return true
+        val b = NetworkFormatters.subnetPrefix(ipB.orEmpty()) ?: return true
+        return a == b
+    }
+
+    fun isStreamDropError(err: Throwable): Boolean =
+        err is EOFException || err is ProtocolException || err is SocketException
+
+    fun describeNetworkError(host: String, err: Throwable): String = when (err) {
+        is UnknownServiceException -> "HTTP blocked by Android security policy for $host"
+        is SocketTimeoutException -> "Timed out reaching $host:80 — check Router IP or turn off VPN/mobile data"
+        is NoRouteToHostException -> "No route to $host — phone is on a different subnet or VPN"
+        is ConnectException -> "Connection refused at $host:80 — router may use a different IP or HTTPS"
+        is SSLException -> "TLS/certificate error connecting to $host"
+        is EOFException -> "Router at $host closed the HTTP reply unexpectedly"
+        is SocketException -> "Connection reset by $host (${err.javaClass.simpleName})"
+        else -> "Cannot reach $host (${err.javaClass.simpleName})"
+    }
+
+    fun extractHtmlTitle(html: String): String? =
+        titleRegex.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
 
     fun parseJsonObject(raw: String): JsonObject? {
         val trimmed = raw.trim()
@@ -329,9 +372,13 @@ internal object JioFiberParser {
  * Strictly LAN-only: never contacts Jio cloud endpoints (`api.jio.com`), never logs credentials
  * or session tokens, and never follows redirects.
  */
-class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter {
-    override val displayName = "JioFiber (${profile.host.ifBlank { "192.168.29.1" }})"
-    override val isConfigured = profile.host.isNotBlank() && profile.apiToken.isNotBlank()
+class JioFiberRouterAdapter(
+    private val profile: RouterProfile,
+    private val wifiNetworkProvider: () -> Network? = { null }
+) : RouterAdapter {
+    private val normalizedHost = JioFiberParser.normalizeHost(profile.host)
+    override val displayName = "JioFiber (${normalizedHost.ifBlank { "192.168.29.1" }})"
+    override val isConfigured = normalizedHost.isNotBlank() && profile.apiToken.isNotBlank()
 
     private val sessionMutex = Mutex()
     private var uidCookie: String? = null
@@ -341,15 +388,14 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
     private var cachedConfig: RouterWifiConfig = RouterWifiConfig()
     private var cachedDeviceMac: String = ""
 
-    private fun validateLanHost(): AdapterResult.Failure? {
-        val host = profile.host.trim()
-        if (!NetworkFormatters.isSafeRouterHost(host)) {
+    private fun validateLanHost(requirePassword: Boolean = true): AdapterResult.Failure? {
+        if (!NetworkFormatters.isSafeRouterHost(normalizedHost)) {
             return AdapterResult.Failure("Enter a valid JioFiber IP (e.g. 192.168.29.1)")
         }
-        if (!NetworkFormatters.isPrivateLanHost(host)) {
+        if (!NetworkFormatters.isPrivateLanHost(normalizedHost)) {
             return AdapterResult.Failure("JioFiber direct login only allows private local network IPs")
         }
-        if (profile.apiToken.isBlank()) {
+        if (requirePassword && profile.apiToken.isBlank()) {
             return AdapterResult.Failure("Enter your JioFiber admin password")
         }
         return null
@@ -357,12 +403,23 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
 
     private fun effectiveUsername(): String = profile.username.trim().ifBlank { "admin" }
 
-    private fun baseHttpUrl(): String = "http://${profile.host.trim()}"
+    private fun baseHttpUrl(): String = "http://$normalizedHost"
+
+    private fun openLanConnection(url: URL): HttpURLConnection {
+        val net = wifiNetworkProvider()
+        val raw = if (net != null) {
+            runCatching { net.openConnection(url) }.getOrElse { url.openConnection() }
+        } else {
+            url.openConnection()
+        }
+        return raw as HttpURLConnection
+    }
 
     private data class HttpReply(
         val code: Int,
         val body: String,
-        val setCookies: List<String>
+        val setCookies: List<String>,
+        val location: String? = null
     )
 
     private fun postCgiJson(
@@ -374,20 +431,23 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
         var conn: HttpURLConnection? = null
         try {
             val url = URL("${baseHttpUrl()}/$endpoint")
-            conn = (url.openConnection() as HttpURLConnection).apply {
+            val bodyBytes = payload.toString().toByteArray(Charsets.UTF_8)
+            conn = openLanConnection(url).apply {
                 this.requestMethod = "POST"
-                connectTimeout = 3500
-                readTimeout = 5000
+                connectTimeout = 4000
+                readTimeout = 6000
                 instanceFollowRedirects = false
                 doOutput = true
+                setFixedLengthStreamingMode(bodyBytes.size)
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Accept", "application/json, */*")
+                setRequestProperty("Connection", "close")
                 setRequestProperty("RequestMethod", requestMethod)
                 if (!uid.isNullOrBlank()) {
                     setRequestProperty("Cookie", "uid=$uid")
                 }
             }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+            conn.outputStream.use { it.write(bodyBytes) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.let { readBounded(it) }.orEmpty()
@@ -395,7 +455,8 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
                 .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
                 .values
                 .flatten()
-            HttpReply(code, body, setCookies)
+            val location = conn.getHeaderField("Location")
+            HttpReply(code, body, setCookies, location)
         } finally {
             conn?.disconnect()
         }
@@ -407,9 +468,26 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
             put("Admin_Password", profile.apiToken)
         }
         var reply = postCgiJson("SET_CGI", "Login", creds)
-            .getOrElse { return AdapterResult.Failure("Cannot reach JioFiber at ${profile.host} — stay on JioFiber Wi-Fi") }
+            .getOrElse { err ->
+                // Embedded servers that abruptly close /SET_CGI may still serve /platform.cgi.
+                if (JioFiberParser.isStreamDropError(err)) {
+                    jsonApiSupported = false
+                    return AdapterResult.Failure("JSON_API_UNAVAILABLE")
+                }
+                return AdapterResult.Failure(JioFiberParser.describeNetworkError(normalizedHost, err))
+            }
 
-        if (reply.code == 404 || reply.code == 405 || reply.code == 501) {
+        if (reply.code in listOf(301, 302, 303, 307, 308)) {
+            val target = reply.location.orEmpty()
+            return if (target.startsWith("https://", ignoreCase = true)) {
+                AdapterResult.Failure("Router redirected to HTTPS ($target) — check self-signed TLS or open Router Page")
+            } else {
+                jsonApiSupported = false
+                AdapterResult.Failure("JSON_API_UNAVAILABLE")
+            }
+        }
+
+        if (reply.code in listOf(400, 403, 404, 405, 500, 501)) {
             jsonApiSupported = false
             return AdapterResult.Failure("JSON_API_UNAVAILABLE")
         }
@@ -423,7 +501,7 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
         // If a previous browser or JioHome session is still active, reclaim it with ForcedLogin.
         if (JioFiberParser.isConflictResponse(obj)) {
             reply = postCgiJson("SET_CGI", "ForcedLogin", creds)
-                .getOrElse { return AdapterResult.Failure("Connection dropped during JioFiber login") }
+                .getOrElse { err -> return AdapterResult.Failure(JioFiberParser.describeNetworkError(normalizedHost, err)) }
             obj = JioFiberParser.parseJsonObject(reply.body)
                 ?: return AdapterResult.Failure("Unexpected reply during JioFiber login")
         }
@@ -459,7 +537,7 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
                 is AdapterResult.Success -> login.data
             }
             var reply = postCgiJson(endpoint, requestMethod, payload, activeUid)
-                .getOrElse { return@withLock AdapterResult.Failure("Lost connection to JioFiber (${profile.host})") }
+                .getOrElse { err -> return@withLock AdapterResult.Failure(JioFiberParser.describeNetworkError(normalizedHost, err)) }
             var obj = JioFiberParser.parseJsonObject(reply.body)
             if (JioFiberParser.isAuthError(reply.code, obj)) {
                 uidCookie = null
@@ -467,11 +545,11 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
                 if (relogin is AdapterResult.Failure) return@withLock relogin
                 val freshUid = (relogin as AdapterResult.Success).data
                 reply = postCgiJson(endpoint, requestMethod, payload, freshUid)
-                    .getOrElse { return@withLock AdapterResult.Failure("Lost connection to JioFiber (${profile.host})") }
+                    .getOrElse { err -> return@withLock AdapterResult.Failure(JioFiberParser.describeNetworkError(normalizedHost, err)) }
                 obj = JioFiberParser.parseJsonObject(reply.body)
             }
             if (obj == null) {
-                return@withLock AdapterResult.Failure("Unexpected non-JSON reply from JioFiber ($requestMethod)")
+                return@withLock AdapterResult.Failure("Unexpected non-JSON reply from JioFiber ($requestMethod, HTTP ${reply.code})")
             }
             if (JioFiberParser.isAuthError(reply.code, obj)) {
                 return@withLock AdapterResult.Failure("JioFiber session expired — log in again")
@@ -494,22 +572,24 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
             val base = "${baseHttpUrl()}/platform.cgi"
             val encoded = form.entries.joinToString("&") { (k, v) ->
                 "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
-            }
-            conn = (URL(base).openConnection() as HttpURLConnection).apply {
+            }.toByteArray(Charsets.UTF_8)
+            conn = openLanConnection(URL(base)).apply {
                 requestMethod = "POST"
                 connectTimeout = 4000
                 readTimeout = 6000
                 instanceFollowRedirects = false
                 doOutput = true
+                setFixedLengthStreamingMode(encoded.size)
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*")
+                setRequestProperty("Connection", "close")
                 setRequestProperty("Origin", baseHttpUrl())
                 setRequestProperty("Referer", if (refererPage.isBlank()) base else "$base?page=$refererPage")
                 if (cookieHeader.isNotBlank()) {
                     setRequestProperty("Cookie", cookieHeader)
                 }
             }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(encoded) }
+            conn.outputStream.use { it.write(encoded) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.let { readBounded(it, 768 * 1024) }.orEmpty()
@@ -517,7 +597,7 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
                 .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
                 .values
                 .flatten()
-            HttpReply(code, body, setCookies)
+            HttpReply(code, body, setCookies, conn.getHeaderField("Location"))
         } finally {
             conn?.disconnect()
         }
@@ -527,12 +607,13 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
         var conn: HttpURLConnection? = null
         try {
             val url = URL("${baseHttpUrl()}/platform.cgi?page=${URLEncoder.encode(page, "UTF-8")}")
-            conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = openLanConnection(url).apply {
                 requestMethod = "GET"
                 connectTimeout = 4000
                 readTimeout = 6000
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*")
+                setRequestProperty("Connection", "close")
                 setRequestProperty("Referer", "${baseHttpUrl()}/platform.cgi")
                 setRequestProperty("Cookie", cookieHeader)
             }
@@ -557,18 +638,23 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
                     "button.login.users.dashboard" to "Login"
                 ),
                 cookieHeader = "recordModified=1"
-            ).getOrElse {
-                return@withLock AdapterResult.Failure("Cannot reach JioFiber at ${profile.host} — connect to JioFiber Wi-Fi")
+            ).getOrElse { err ->
+                return@withLock AdapterResult.Failure(JioFiberParser.describeNetworkError(normalizedHost, err))
             }
 
+            if (loginReply.code in listOf(301, 302, 303, 307, 308)) {
+                val loc = loginReply.location.orEmpty()
+                return@withLock AdapterResult.Failure("Router redirected /platform.cgi to $loc")
+            }
             if (loginReply.code == 404) {
-                return@withLock AdapterResult.Failure("This router doesn't look like a JioFiber gateway (/platform.cgi not found)")
+                return@withLock AdapterResult.Failure("This router doesn't expose /platform.cgi or /SET_CGI at $normalizedHost")
             }
             val loginCookie = JioFiberParser.extractCookieValue(loginReply.setCookies, "TeamF1Login")
             val err = JioFiberParser.parsePlatformLoginError(loginReply.body)
             val token = JioFiberParser.extractTeamF1Token(loginReply.body)
             if (loginCookie == null || (err != null && token == null)) {
-                return@withLock AdapterResult.Failure(err ?: "JioFiber login rejected — verify username and password")
+                val title = JioFiberParser.extractHtmlTitle(loginReply.body)?.let { " (page: $it)" }.orEmpty()
+                return@withLock AdapterResult.Failure(err ?: "JioFiber login rejected (HTTP ${loginReply.code}$title) — verify username/password")
             }
 
             val cookieHeader = "TeamF1Login=$loginCookie"
@@ -580,6 +666,70 @@ class JioFiberRouterAdapter(private val profile: RouterProfile) : RouterAdapter 
             }
         }
     }
+
+    /**
+     * Unauthenticated LAN probe used when troubleshooting connectivity.
+     * Never sends username, password, cookies, or tokens.
+     */
+    override suspend fun diagnoseConnection(): String = withContext(Dispatchers.IO) {
+        validateLanHost(requirePassword = false)?.let { return@withContext it.reason }
+        val wifiBound = wifiNetworkProvider() != null
+        val port80 = probeTcp(normalizedHost, 80)
+        val port443 = probeTcp(normalizedHost, 443)
+        val rootInfo = if (port80 == "Open") probeHttpPath("/") else "skipped"
+        val cgiInfo = if (port80 == "Open") probeHttpPath("/platform.cgi") else "skipped"
+        val jsonInfo = if (port80 == "Open") probeHttpPath("/SET_CGI") else "skipped"
+        buildString {
+            append("Host: $normalizedHost · Wi-Fi bound: ${if (wifiBound) "Yes" else "No"}\n")
+            append("TCP 80 (HTTP): $port80 · TCP 443 (HTTPS): $port443\n")
+            append("GET /: $rootInfo\n")
+            append("GET /platform.cgi: $cgiInfo\n")
+            append("GET /SET_CGI: $jsonInfo")
+        }
+    }
+
+    private fun probeTcp(host: String, port: Int): String = runCatching {
+        val factory = wifiNetworkProvider()?.socketFactory
+        val socket = (factory?.createSocket() ?: Socket())
+        socket.use { s ->
+            s.connect(InetSocketAddress(host, port), 1500)
+        }
+        "Open"
+    }.getOrElse { err ->
+        when (err) {
+            is SocketTimeoutException -> "Timed out"
+            is ConnectException -> "Refused"
+            is NoRouteToHostException -> "No route"
+            else -> err.javaClass.simpleName
+        }
+    }
+
+    private fun probeHttpPath(path: String): String = runCatching {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = openLanConnection(URL("${baseHttpUrl()}$path")).apply {
+                requestMethod = "GET"
+                connectTimeout = 1800
+                readTimeout = 2000
+                instanceFollowRedirects = false
+                setRequestProperty("Connection", "close")
+            }
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location")?.take(60)
+            val srv = conn.getHeaderField("Server")?.take(32)
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val snippet = stream?.let { readBounded(it, 8 * 1024) }.orEmpty()
+            val title = JioFiberParser.extractHtmlTitle(snippet)?.take(40)
+            buildList {
+                add("HTTP $code")
+                if (!title.isNullOrBlank()) add("'$title'")
+                if (!srv.isNullOrBlank()) add(srv)
+                if (!loc.isNullOrBlank()) add("-> $loc")
+            }.joinToString(" · ")
+        } finally {
+            conn?.disconnect()
+        }
+    }.getOrElse { err -> err.javaClass.simpleName }
 
     override suspend fun testConnection(): AdapterResult<String> {
         validateLanHost()?.let { return it }

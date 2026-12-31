@@ -99,6 +99,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wavepulse.wifi.data.JioFiberParser
 import app.wavepulse.wifi.domain.ConfigDiffEngine
 import app.wavepulse.wifi.domain.NetworkFormatters
 import app.wavepulse.wifi.domain.RouterLoginGuide
@@ -149,6 +150,7 @@ fun RouterHubScreen(
     onSelectSection: (RouterHubSection) -> Unit,
     onSaveRouterProfile: (RouterProfile) -> Unit,
     onDisconnectRouter: () -> Unit,
+    onDiagnoseRouter: (String) -> Unit,
     onScanLan: () -> Unit,
     onAddDevice: (name: String, mac: String, category: DeviceCategory, isGuest: Boolean) -> Unit,
     onRemoveDevice: (NetworkDevice) -> Unit,
@@ -203,6 +205,7 @@ fun RouterHubScreen(
     var showApiPassword by remember { mutableStateOf(false) }
     var showSteps by remember { mutableStateOf(false) }
     var showJioShortcuts by remember { mutableStateOf(false) }
+    var hostEditedManually by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
     var deviceFilter by remember { mutableStateOf(RouterDeviceFilter.ALL) }
@@ -223,16 +226,16 @@ fun RouterHubScreen(
             draftProfile = saved
         }
     }
-    LaunchedEffect(wifi?.gatewayIp, isJioDetected) {
-        if (state.preferences.routerProfile.mode == RouterAdapterMode.NONE) {
+    LaunchedEffect(wifi?.gatewayIp, isJioDetected, state.routerConnected) {
+        if (!state.routerConnected && !hostEditedManually) {
             val gw = wifi?.gatewayIp?.takeIf { NetworkFormatters.isValidIpv4(it) }
             if (isJioDetected) {
                 draftProfile = draftProfile.copy(
-                    mode = RouterAdapterMode.JIOFIBER,
-                    host = draftProfile.host.ifBlank { gw ?: "192.168.29.1" },
+                    mode = if (draftProfile.mode == RouterAdapterMode.NONE) RouterAdapterMode.JIOFIBER else draftProfile.mode,
+                    host = gw ?: draftProfile.host.ifBlank { "192.168.29.1" },
                     username = draftProfile.username.takeUnless { it.isBlank() || it == "root" } ?: "admin"
                 )
-            } else if (draftProfile.host.isBlank() && gw != null) {
+            } else if (gw != null) {
                 draftProfile = draftProfile.copy(host = gw)
             }
         }
@@ -517,16 +520,89 @@ fun RouterHubScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     } else {
+                                        val liveGw = wifi.gatewayIp.takeIf { NetworkFormatters.isValidIpv4(it) }
+                                        val normalizedDraftHost = JioFiberParser.normalizeHost(draftProfile.host)
+                                        Text(
+                                            text = "Phone: ${wifi.localIp} · Detected Router: ${liveGw ?: "Unknown"}",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                         OutlinedTextField(
                                             value = draftProfile.host,
-                                            onValueChange = { draftProfile = draftProfile.copy(mode = effectiveMode, host = it) },
+                                            onValueChange = {
+                                                hostEditedManually = true
+                                                draftProfile = draftProfile.copy(mode = effectiveMode, host = it)
+                                            },
                                             label = { Text("Router IP") },
-                                            placeholder = { Text(if (effectiveMode == RouterAdapterMode.JIOFIBER) "192.168.29.1" else wifi.gatewayIp) },
+                                            placeholder = { Text(liveGw ?: if (effectiveMode == RouterAdapterMode.JIOFIBER) "192.168.29.1" else "192.168.1.1") },
                                             leadingIcon = { Icon(Icons.Rounded.Language, null, modifier = Modifier.size(18.dp)) },
                                             singleLine = true,
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         )
+                                        // 1-tap IP chips (live detected gateway + standard JioFiber / AirFiber / LAN IPs)
+                                        val quickIps = remember(liveGw, effectiveMode) {
+                                            buildList {
+                                                if (liveGw != null) add(liveGw)
+                                                if (effectiveMode == RouterAdapterMode.JIOFIBER) {
+                                                    add("192.168.29.1")
+                                                    add("192.168.31.1")
+                                                }
+                                                add("192.168.1.1")
+                                            }.distinct()
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            quickIps.forEach { ip ->
+                                                val chipLabel = if (ip == liveGw) "$ip (Detected)" else ip
+                                                FilterChip(
+                                                    selected = normalizedDraftHost == ip,
+                                                    onClick = {
+                                                        haptics.tap()
+                                                        hostEditedManually = true
+                                                        draftProfile = draftProfile.copy(mode = effectiveMode, host = ip)
+                                                    },
+                                                    label = { Text(chipLabel, fontSize = 11.5.sp) },
+                                                    shape = CircleShape
+                                                )
+                                            }
+                                        }
+                                        if (liveGw != null && normalizedDraftHost.isNotBlank() && normalizedDraftHost != liveGw) {
+                                            val sameSub = JioFiberParser.isSameSubnet24(wifi.localIp, normalizedDraftHost)
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = waveColors.warn.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, waveColors.warn.copy(alpha = 0.45f)),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = if (!sameSub) "$normalizedDraftHost is on a different network than your phone (${wifi.localIp})."
+                                                        else "Your Wi-Fi reports router $liveGw.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = waveColors.warn,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    TextButton(
+                                                        onClick = {
+                                                            haptics.tap()
+                                                            hostEditedManually = false
+                                                            draftProfile = draftProfile.copy(mode = effectiveMode, host = liveGw)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                                    ) {
+                                                        Text("Use $liveGw", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                                    }
+                                                }
+                                            }
+                                        }
                                         OutlinedTextField(
                                             value = draftProfile.username,
                                             onValueChange = { draftProfile = draftProfile.copy(mode = effectiveMode, username = it) },
@@ -572,9 +648,11 @@ fun RouterHubScreen(
                                     Button(
                                         onClick = {
                                             haptics.pulseWave()
+                                            val cleanHost = JioFiberParser.normalizeHost(draftProfile.host)
+                                                .ifBlank { wifi.gatewayIp.takeIf { NetworkFormatters.isValidIpv4(it) } ?: "192.168.29.1" }
                                             val target = draftProfile.copy(
                                                 mode = effectiveMode,
-                                                host = draftProfile.host.trim().ifBlank { wifi.gatewayIp.ifBlank { "192.168.29.1" } },
+                                                host = cleanHost,
                                                 username = draftProfile.username.trim().ifBlank {
                                                     if (effectiveMode == RouterAdapterMode.JIOFIBER) "admin" else "root"
                                                 }
@@ -597,6 +675,66 @@ fun RouterHubScreen(
                                             Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Text("Log In & Sync Settings", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    if (effectiveMode == RouterAdapterMode.JIOFIBER) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                haptics.tap()
+                                                val targetHost = JioFiberParser.normalizeHost(draftProfile.host)
+                                                    .ifBlank { wifi.gatewayIp.takeIf { NetworkFormatters.isValidIpv4(it) } ?: "192.168.29.1" }
+                                                onDiagnoseRouter(targetHost)
+                                            },
+                                            enabled = !state.routerDiagnosticLoading && !state.routerLoginInProgress,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = CircleShape
+                                        ) {
+                                            if (state.routerDiagnosticLoading) {
+                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("Testing Router Connection…")
+                                            } else {
+                                                Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Test Connection (Diagnostic)")
+                                            }
+                                        }
+                                        state.routerDiagnostic?.let { diag ->
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text("Router Diagnostic", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                                        TextButton(
+                                                            onClick = {
+                                                                haptics.tap()
+                                                                copyPlain(context, "WavePulse Router Diagnostic", diag)
+                                                                onShowMessage("Copied diagnostic report")
+                                                            },
+                                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                                        ) {
+                                                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("Copy", fontSize = 11.5.sp)
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = diag,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 15.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     Text(
